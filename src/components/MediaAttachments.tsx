@@ -1,11 +1,16 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileAudio,
   FileText,
   Film,
   Image as ImageIcon,
+  Maximize2,
   Paperclip,
+  Play,
   Trash2,
   X,
 } from 'lucide-react';
@@ -34,9 +39,7 @@ export const MAX_MEDIA_FILE_MB = 20;
 export const MAX_FILE_BYTES = MAX_MEDIA_FILE_MB * 1024 * 1024; // 20 MB limit (persisted via IndexedDB)
 
 export function isGifMedia(att: MediaAttachment): boolean {
-  return (
-    att.type === 'image/gif' || att.name.toLowerCase().endsWith('.gif')
-  );
+  return att.type === 'image/gif' || att.name.toLowerCase().endsWith('.gif');
 }
 
 export function isImageMedia(att: MediaAttachment): boolean {
@@ -51,6 +54,243 @@ export function isAudioMedia(att: MediaAttachment): boolean {
   return att.type.startsWith('audio/');
 }
 
+export function isPlayableMediaUrl(att: MediaAttachment): boolean {
+  return Boolean(att.dataUrl && !att.dataUrl.startsWith('idb://'));
+}
+
+const WAVEFORM_HEIGHTS = [
+  28, 52, 82, 42, 95, 64, 38, 76, 92, 54, 70, 44, 88, 60, 35, 74, 48, 30,
+];
+
+export const AudioWaveformVisual: React.FC<{
+  compact?: boolean;
+  tone?: 'accent' | 'success' | 'danger';
+}> = ({ compact = false, tone = 'accent' }) => {
+  const barClass =
+    tone === 'success'
+      ? 'fill-emerald-500/80 dark:fill-emerald-400/80'
+      : tone === 'danger'
+      ? 'fill-rose-500/80 dark:fill-rose-400/80'
+      : 'fill-[var(--accent)] opacity-80';
+
+  const count = compact ? 12 : WAVEFORM_HEIGHTS.length;
+  const heights = WAVEFORM_HEIGHTS.slice(0, count);
+
+  return (
+    <svg
+      viewBox={`0 0 ${count * 6} 32`}
+      className={compact ? 'w-14 h-5 shrink-0' : 'w-24 h-7 shrink-0'}
+      aria-hidden="true"
+    >
+      {heights.map((pct, idx) => {
+        const h = Math.max(4, Math.round((pct / 100) * 28));
+        const y = Math.round((32 - h) / 2);
+        return (
+          <rect
+            key={idx}
+            x={idx * 6 + 1}
+            y={y}
+            width={3.5}
+            height={h}
+            rx={1.75}
+            className={barClass}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+interface MediaLightboxProps {
+  items: MediaAttachment[];
+  activeIndex: number | null;
+  onClose: () => void;
+  onChangeIndex: (nextIndex: number) => void;
+  language?: AppLanguage;
+}
+
+export const MediaLightbox: React.FC<MediaLightboxProps> = ({
+  items,
+  activeIndex,
+  onClose,
+  onChangeIndex,
+  language = 'en',
+}) => {
+  const t = getTranslations(language);
+  const isOpen = activeIndex !== null && items[activeIndex] !== undefined;
+  const current = isOpen && activeIndex !== null ? items[activeIndex] : null;
+
+  useEffect(() => {
+    if (!isOpen || activeIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowLeft' && items.length > 1) {
+        onChangeIndex((activeIndex - 1 + items.length) % items.length);
+      } else if (e.key === 'ArrowRight' && items.length > 1) {
+        onChangeIndex((activeIndex + 1) % items.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, activeIndex, items.length, onClose, onChangeIndex]);
+
+  if (!isOpen || !current || activeIndex === null) return null;
+
+  const badgeText = isVideoMedia(current)
+    ? t.media.videoBadge
+    : isAudioMedia(current)
+    ? t.media.audioBadge
+    : isGifMedia(current)
+    ? t.media.gifBadge
+    : t.media.imageBadge;
+
+  const playable = isPlayableMediaUrl(current);
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.16 }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-label={current.name}
+        onClick={onClose}
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.97, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 8 }}
+          transition={{ duration: 0.18 }}
+          onClick={(e) => e.stopPropagation()}
+          className="relative max-w-3xl w-full rounded-2xl border border-slate-800 bg-slate-900 text-slate-100 overflow-hidden shadow-2xl"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-slate-900/95">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span className="text-[11px] font-mono-num font-semibold text-slate-400">
+                {badgeText}
+              </span>
+              <span className="text-slate-600" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-sm font-medium text-slate-100 truncate">
+                {current.name}
+              </span>
+              <span className="hidden sm:inline text-xs font-mono-num text-slate-400 shrink-0">
+                {formatBytes(current.size)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {items.length > 1 && (
+                <span className="text-xs font-mono-num text-slate-400 mr-1">
+                  {activeIndex + 1} / {items.length}
+                </span>
+              )}
+              {playable && (
+                <a
+                  href={current.dataUrl}
+                  download={current.name}
+                  aria-label={`Download ${current.name}`}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.media.closePreview}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {/* Stage */}
+          <div className="relative bg-slate-950 flex items-center justify-center min-h-[240px] max-h-[75vh] p-4 sm:p-6">
+            {playable && isImageMedia(current) && (
+              <img
+                src={current.dataUrl}
+                alt={current.name}
+                referrerPolicy="no-referrer"
+                className="max-h-[68vh] w-auto object-contain rounded-xl"
+              />
+            )}
+
+            {playable && isVideoMedia(current) && (
+              <video
+                key={current.id}
+                src={current.dataUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full max-h-[68vh] rounded-xl bg-black"
+              />
+            )}
+
+            {playable && isAudioMedia(current) && (
+              <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                      <FileAudio className="w-5 h-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-100 truncate">
+                        {current.name}
+                      </p>
+                      <p className="text-xs font-mono-num text-slate-400">
+                        {formatBytes(current.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <AudioWaveformVisual />
+                </div>
+                <audio
+                  key={current.id}
+                  src={current.dataUrl}
+                  controls
+                  autoPlay
+                  className="w-full h-10"
+                />
+              </div>
+            )}
+
+            {items.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeIndex((activeIndex - 1 + items.length) % items.length)
+                  }
+                  aria-label={t.media.previousItem}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-900/85 border border-slate-700 text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeIndex((activeIndex + 1) % items.length)}
+                  aria-label={t.media.nextItem}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-900/85 border border-slate-700 text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
 export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   attachments,
   onAdd,
@@ -64,7 +304,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [previewItem, setPreviewItem] = useState<MediaAttachment | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const t = getTranslations(language);
   const displayLabel = label ?? t.media.attachments;
@@ -107,6 +347,14 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   const docs = attachments.filter(
     (a) => !isImageMedia(a) && !isVideoMedia(a) && !isAudioMedia(a)
   );
+  const lightboxItems = [...images, ...videos, ...audios];
+
+  const openInLightbox = (attId: string) => {
+    const idx = lightboxItems.findIndex((item) => item.id === attId);
+    if (idx !== -1) {
+      setLightboxIndex(idx);
+    }
+  };
 
   const renderTriggerSelector = (att: MediaAttachment) => {
     if (!allowTriggerSelect || !onUpdateTrigger) return null;
@@ -118,7 +366,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
         onChange={(e) =>
           onUpdateTrigger(att.id, e.target.value as MediaTriggerOutcome)
         }
-        className="mt-1 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+        className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
       >
         <option value="always">{t.media.triggerAlways}</option>
         <option value="success">{t.media.triggerSuccess}</option>
@@ -128,7 +376,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {displayLabel}
@@ -167,17 +415,20 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
         </p>
       )}
 
-      {/* Photos & GIFs Grid */}
+      {/* Photos & GIFs Studio Gallery */}
       {images.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           {images.map((img) => {
-            const hasPlayableUrl = img.dataUrl && !img.dataUrl.startsWith('idb://');
+            const hasPlayableUrl = isPlayableMediaUrl(img);
             return (
-              <div key={img.id} className="space-y-1">
-                <div className="group relative aspect-square overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+              <div
+                key={img.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
+              >
+                <div className="group relative aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-950">
                   <button
                     type="button"
-                    onClick={() => setPreviewItem(img)}
+                    onClick={() => openInLightbox(img.id)}
                     className="w-full h-full block cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                     aria-label={img.name}
                   >
@@ -193,13 +444,15 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
                         <ImageIcon className="w-6 h-6" aria-hidden="true" />
                       </div>
                     )}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent flex items-end justify-between px-2 pb-1.5 opacity-95">
+                      <span className="text-[10px] font-medium text-white/95 truncate max-w-[75%]">
+                        {img.name}
+                      </span>
+                      <span className="text-[10px] font-mono-num font-semibold text-white/90 shrink-0">
+                        {isGifMedia(img) ? t.media.gifBadge : formatBytes(img.size)}
+                      </span>
+                    </div>
                   </button>
-
-                  {isGifMedia(img) && (
-                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono-num font-semibold text-white">
-                      {t.media.gifBadge}
-                    </span>
-                  )}
 
                   <button
                     type="button"
@@ -210,86 +463,127 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
-                {renderTriggerSelector(img)}
+
+                {allowTriggerSelect && onUpdateTrigger && (
+                  <div className="p-1.5 border-t border-slate-100 dark:border-slate-800/80">
+                    {renderTriggerSelector(img)}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Video Clips */}
+      {/* Video Clips Theater Frame */}
       {videos.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {videos.map((vid) => {
-            const hasPlayableUrl = vid.dataUrl && !vid.dataUrl.startsWith('idb://');
+            const hasPlayableUrl = isPlayableMediaUrl(vid);
             return (
               <div
                 key={vid.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-2.5 space-y-2"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Film className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                      {vid.name}
-                    </span>
-                    <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
-                      {formatBytes(vid.size)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemove(vid.id)}
-                    aria-label={`Remove ${vid.name}`}
-                    className="p-1 rounded-md text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
                 {hasPlayableUrl && (
-                  <video
-                    src={vid.dataUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full max-h-52 rounded-lg bg-slate-950"
-                  />
+                  <div className="relative bg-slate-950 aspect-video max-h-56 w-full flex items-center justify-center overflow-hidden">
+                    <video
+                      src={vid.dataUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  </div>
                 )}
-                {renderTriggerSelector(vid)}
+                <div className="px-3 py-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Film
+                        className="w-4 h-4 text-[var(--accent)] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {vid.name}
+                      </span>
+                      <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
+                        · {formatBytes(vid.size)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {hasPlayableUrl && (
+                        <button
+                          type="button"
+                          onClick={() => openInLightbox(vid.id)}
+                          aria-label={`${t.media.openMedia}: ${vid.name}`}
+                          className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemove(vid.id)}
+                        aria-label={`Remove ${vid.name}`}
+                        className="p-1 rounded-md text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  {renderTriggerSelector(vid)}
+                </div>
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Audio Clips */}
+      {/* Audio Clips Acoustic Cards */}
       {audios.length > 0 && (
         <div className="space-y-2">
           {audios.map((aud) => {
-            const hasPlayableUrl = aud.dataUrl && !aud.dataUrl.startsWith('idb://');
+            const hasPlayableUrl = isPlayableMediaUrl(aud);
             return (
               <div
                 key={aud.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-2.5 space-y-2"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FileAudio className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                      {aud.name}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
+                      <FileAudio className="w-4 h-4" aria-hidden="true" />
                     </span>
-                    <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
-                      {formatBytes(aud.size)}
-                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {aud.name}
+                      </p>
+                      <p className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
+                        {t.media.audioBadge} · {formatBytes(aud.size)}
+                      </p>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemove(aud.id)}
-                    aria-label={`Remove ${aud.name}`}
-                    className="p-1 rounded-md text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <AudioWaveformVisual compact />
+                    {hasPlayableUrl && (
+                      <button
+                        type="button"
+                        onClick={() => openInLightbox(aud.id)}
+                        aria-label={`${t.media.openMedia}: ${aud.name}`}
+                        className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onRemove(aud.id)}
+                      aria-label={`Remove ${aud.name}`}
+                      className="p-1 rounded-md text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 {hasPlayableUrl && (
                   <audio
@@ -308,7 +602,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
 
       {/* Document Files */}
       {docs.length > 0 && (
-        <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           {docs.map((file) => (
             <li
               key={file.id}
@@ -354,42 +648,14 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
         </ul>
       )}
 
-      {/* Image/GIF Lightbox Preview */}
-      {previewItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={previewItem.name}
-        >
-          <div className="relative max-w-2xl w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2 min-w-0">
-                <ImageIcon className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
-                <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                  {previewItem.name}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewItem(null)}
-                aria-label={t.media.closePreview}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="p-4 bg-slate-100 dark:bg-slate-950 flex items-center justify-center max-h-[75vh]">
-              <img
-                src={previewItem.dataUrl}
-                alt={previewItem.name}
-                referrerPolicy="no-referrer"
-                className="max-h-[68vh] w-auto object-contain rounded-lg"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Multi-Media Lightbox */}
+      <MediaLightbox
+        items={lightboxItems}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+        language={language}
+      />
     </div>
   );
 };

@@ -24,16 +24,42 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Capacitor kur
-        run: npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
+        run: npm install @capacitor/core@^9 @capacitor/cli@^9 @capacitor/android@^9 @capacitor/local-notifications@^9 --legacy-peer-deps
 
       - name: Web uygulamasini derle
         run: npm run build
 
       - name: Capacitor ayarla
         run: |
-          npx cap init "Gunluk Rutin" com.jir.rutin --web-dir=dist
-          npx cap add android
+          [ -f capacitor.config.json ] || npx cap init "Gunluk Rutin" com.jir.rutin --web-dir=dist
+          [ -d android ] || npx cap add android
+          mkdir -p android/app/src/main/res/drawable
+          cp public/pwa-192x192.png android/app/src/main/res/drawable/ic_stat_cadence.png
           npx cap sync android
+
+      - name: Android bildirim izinlerini ekle
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const permissions = [
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.SCHEDULE_EXACT_ALARM",
+              "android.permission.USE_EXACT_ALARM",
+              "android.permission.RECEIVE_BOOT_COMPLETED",
+              "android.permission.WAKE_LOCK",
+              "android.permission.VIBRATE"
+            ];
+            const missing = permissions
+              .filter((p) => !xml.includes(p))
+              .map((p) => `    <uses-permission android:name="${p}" />`);
+            if (missing.length > 0) {
+              xml = xml.replace("<application", `${missing.join("\n")}\n\n    <application`);
+              fs.writeFileSync(manifestPath, xml, "utf8");
+              console.log("Added permissions:", missing.length);
+            }
+          '
 
       - name: APK derle
         run: |
@@ -46,3 +72,4 @@ jobs:
         with:
           name: uygulama-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+

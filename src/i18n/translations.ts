@@ -198,6 +198,10 @@ export interface Translations {
     noOutcomeMedia: string;
     closeOutcomeModal: string;
     playInNotificationScreen: string;
+    previousItem: string;
+    nextItem: string;
+    openMedia: string;
+    mediaCount: (n: number) => string;
   };
   settings: {
     title: string;
@@ -220,6 +224,11 @@ export interface Translations {
     enableSystemPermission: string;
     blockedGuideTitle: string;
     blockedGuideBody: string;
+    exactAlarmLabel: string;
+    exactAlarmReady: string;
+    exactAlarmNeedsAction: string;
+    openExactAlarmSettings: string;
+    nativeScheduleSummary: (count: number) => string;
     advanceNoticeLabel: string;
     advanceNoticeHint: string;
     advanceOff: string;
@@ -256,6 +265,10 @@ export interface Translations {
     systemNotificationAdvanceTitle: (minutes: number, taskTitle: string) => string;
     systemNotificationExactTitle: (taskTitle: string) => string;
     storageWarningDismiss: string;
+    channelRemindersName: string;
+    channelRemindersDesc: string;
+    channelOutcomesName: string;
+    channelOutcomesDesc: string;
   };
   categories: Record<string, string>;
   accents: Record<AccentThemeId, string>;
@@ -457,6 +470,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noOutcomeMedia: 'No outcome media attached for this result.',
       closeOutcomeModal: 'Close',
       playInNotificationScreen: 'Opened from Notification Screen',
+      previousItem: 'Previous',
+      nextItem: 'Next',
+      openMedia: 'Open',
+      mediaCount: (n) => `${n} media`,
     },
     settings: {
       title: 'Appearance, Language & Notifications',
@@ -480,6 +497,11 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       blockedGuideTitle: 'Notifications are blocked by your browser or device',
       blockedGuideBody:
         'Open Site Settings or Android App Info > Notifications and set permission to Allow, then reload.',
+      exactAlarmLabel: 'Exact Timing Alarms (Android)',
+      exactAlarmReady: 'Allowed',
+      exactAlarmNeedsAction: 'Needs Permission',
+      openExactAlarmSettings: 'Allow Exact Alarms',
+      nativeScheduleSummary: (count) => `${count} upcoming background reminders synced`,
       advanceNoticeLabel: 'Default Advance Reminder',
       advanceNoticeHint: 'Send an early alert before every scheduled routine, event, or subtask',
       advanceOff: 'Off (Exact time only)',
@@ -516,6 +538,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       systemNotificationAdvanceTitle: (m, t) => `In ${m} min: ${t}`,
       systemNotificationExactTitle: (t) => `Now: ${t}`,
       storageWarningDismiss: 'Dismiss storage warning',
+      channelRemindersName: 'Task & Routine Reminders',
+      channelRemindersDesc: 'Scheduled advance and exact-time alerts',
+      channelOutcomesName: 'Completion Feedback',
+      channelOutcomesDesc: 'Notifications when tasks are completed',
     },
     categories: {
       'Care & Health': 'Care & Health',
@@ -750,6 +776,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noOutcomeMedia: 'Bu sonuç için eklenmiş medya yok.',
       closeOutcomeModal: 'Kapat',
       playInNotificationScreen: 'Bildirim Ekranından Açıldı',
+      previousItem: 'Önceki',
+      nextItem: 'Sonraki',
+      openMedia: 'Aç',
+      mediaCount: (n) => `${n} medya`,
     },
     settings: {
       title: 'Görünüm, Dil ve Bildirimler',
@@ -773,6 +803,11 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       blockedGuideTitle: 'Bildirimler tarayıcı veya cihaz ayarlarında engellenmiş',
       blockedGuideBody:
         'Site Ayarları veya Android Uygulama Bilgisi > Bildirimler bölümünden izni Açık yapıp sayfayı yenileyin.',
+      exactAlarmLabel: 'Tam Zamanlı Alarmlar (Android)',
+      exactAlarmReady: 'İzin Verildi',
+      exactAlarmNeedsAction: 'İzin Gerekli',
+      openExactAlarmSettings: 'Tam Zamanlı Alarmlara İzin Ver',
+      nativeScheduleSummary: (count) => `${count} yaklaşan arka plan hatırlatıcısı senkronize edildi`,
       advanceNoticeLabel: 'Varsayılan Önceden Bildirim',
       advanceNoticeHint: 'Her rutin, takvim etkinliği veya alt görevden önce erken uyarı gönder',
       advanceOff: 'Kapalı (Yalnızca tam saat)',
@@ -809,6 +844,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       systemNotificationAdvanceTitle: (m, t) => `${m} dk kaldı: ${t}`,
       systemNotificationExactTitle: (t) => `Şimdi: ${t}`,
       storageWarningDismiss: 'Depolama uyarısını kapat',
+      channelRemindersName: 'Görev ve Rutin Hatırlatıcıları',
+      channelRemindersDesc: 'Planlı erken ve tam saatli bildirimler',
+      channelOutcomesName: 'Tamamlama Geri Bildirimi',
+      channelOutcomesDesc: 'Görev tamamlandığında gönderilen bildirimler',
     },
     categories: {
       'Care & Health': 'Bakım ve Sağlık',
@@ -1043,6 +1082,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noOutcomeMedia: 'Bo vê encamê tu medya nehatiye lêzêdekirin.',
       closeOutcomeModal: 'Bigire',
       playInNotificationScreen: 'Ji Ekrana Agahdariyê Vebû',
+      previousItem: 'Berê',
+      nextItem: 'Pêş',
+      openMedia: 'Veke',
+      mediaCount: (n) => `${n} medya`,
     },
     settings: {
       title: 'Xuyang, Ziman û Agahdarî',
@@ -1066,6 +1109,11 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       blockedGuideTitle: 'Agahdarî di mîhengên gerok an cîhazê de hatine astengkirin',
       blockedGuideBody:
         'Herin Mîhengên Malperê an Agahiyên Sepana Android > Agahdarî û destûrê bikin Erê, paşê rûpelê nû bikin.',
+      exactAlarmLabel: 'Alarmên Dema Rast (Android)',
+      exactAlarmReady: 'Destûr Hate Dayîn',
+      exactAlarmNeedsAction: 'Destûr Pêwîst e',
+      openExactAlarmSettings: 'Destûrê Bide Alarmên Rast',
+      nativeScheduleSummary: (count) => `${count} bîranînên paşrûyê yên pêş hatin hevdemkirin`,
       advanceNoticeLabel: 'Bîranîna Pêşwext a Standard',
       advanceNoticeHint: 'Berî her rûtîn, bûyera salnameyê an binerkê hişyariyeke pêşwext bişîne',
       advanceOff: 'Girtî (Tenê di wextê rast de)',
@@ -1102,6 +1150,10 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       systemNotificationAdvanceTitle: (m, t) => `Piştî ${m} xulekan: ${t}`,
       systemNotificationExactTitle: (t) => `Niha: ${t}`,
       storageWarningDismiss: 'Hişyariya hilanînê bigire',
+      channelRemindersName: 'Bîranînên Erk û Rûtînan',
+      channelRemindersDesc: 'Hişyariyên pêşwext û yên wextê rast',
+      channelOutcomesName: 'Bersiva Temamkirinê',
+      channelOutcomesDesc: 'Agahdarî dema erk temam dibin',
     },
     categories: {
       'Care & Health': 'Lênihêrîn û Tenduristî',

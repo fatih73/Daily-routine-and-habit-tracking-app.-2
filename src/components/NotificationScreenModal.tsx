@@ -4,14 +4,31 @@ import {
   Check,
   Clock,
   ExternalLink,
+  FileAudio,
+  Film,
+  Maximize2,
+  Play,
   X,
   XCircle,
 } from 'lucide-react';
-import { AppLanguage, ReminderAlert, TaskItem } from '../types/planner';
-import { formatTime12h, UpcomingReminderItem } from '../utils/scheduler';
+import {
+  AppLanguage,
+  MediaAttachment,
+  ReminderAlert,
+  TaskItem,
+} from '../types/planner';
+import { formatBytes, formatTime12h, UpcomingReminderItem } from '../utils/scheduler';
 import { getTranslations } from '../i18n/translations';
 import { OutcomeMediaShowcase, OutcomeMediaState } from './OutcomeMediaPlayer';
-import { isImageMedia } from './MediaAttachments';
+import {
+  AudioWaveformVisual,
+  isAudioMedia,
+  isGifMedia,
+  isImageMedia,
+  isPlayableMediaUrl,
+  isVideoMedia,
+  MediaLightbox,
+} from './MediaAttachments';
 
 interface NotificationScreenModalProps {
   isOpen: boolean;
@@ -27,6 +44,33 @@ interface NotificationScreenModalProps {
   onDismissAlert: (alertId: string) => void;
   onDismissAllAlerts: () => void;
   onInspectTask: (taskId: string) => void;
+}
+
+function gatherAlertMedia(task: TaskItem | undefined, alert: ReminderAlert): MediaAttachment[] {
+  if (!task) return [];
+  const list: MediaAttachment[] = [];
+  const seen = new Set<string>();
+
+  const pushItems = (items?: MediaAttachment[]) => {
+    if (!items) return;
+    for (const item of items) {
+      if (seen.has(item.id) || !isPlayableMediaUrl(item)) continue;
+      if (isImageMedia(item) || isVideoMedia(item) || isAudioMedia(item)) {
+        seen.add(item.id);
+        list.push(item);
+      }
+    }
+  };
+
+  if (alert.subtaskId && task.subtasks) {
+    const sub = task.subtasks.find((s) => s.id === alert.subtaskId);
+    pushItems(sub?.attachments);
+  }
+  const slotAttachments = task.logs[alert.dateStr]?.slots[alert.slotId]?.attachments;
+  pushItems(slotAttachments);
+  pushItems(task.attachments);
+
+  return list;
 }
 
 export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = ({
@@ -45,6 +89,10 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
   onInspectTask,
 }) => {
   const [activeTab, setActiveTab] = useState<'active' | 'upcoming'>('active');
+  const [lightboxState, setLightboxState] = useState<{
+    items: MediaAttachment[];
+    index: number;
+  } | null>(null);
 
   if (!isOpen) return null;
 
@@ -149,12 +197,12 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
               <div className="space-y-3">
                 {alerts.map((alert) => {
                   const task = tasks.find((item) => item.id === alert.taskId);
-                  const previewImg = task?.attachments?.find(
-                    (a) =>
-                      isImageMedia(a) &&
-                      a.dataUrl &&
-                      !a.dataUrl.startsWith('idb://')
+                  const mediaItems = gatherAlertMedia(task, alert);
+                  const heroVisual = mediaItems.find(
+                    (m) => isImageMedia(m) || isVideoMedia(m)
                   );
+                  const firstAudio = mediaItems.find(isAudioMedia);
+
                   const timingLabel =
                     alert.kind === 'advance' && alert.minutesBefore
                       ? t.notifications.advanceTag(alert.minutesBefore)
@@ -167,17 +215,9 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          {previewImg ? (
-                            <img
-                              src={previewImg.dataUrl}
-                              alt={previewImg.name}
-                              className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-800 shrink-0"
-                            />
-                          ) : (
-                            <span className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
-                              <Bell className="w-4 h-4" aria-hidden="true" />
-                            </span>
-                          )}
+                          <span className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
+                            <Bell className="w-4 h-4" aria-hidden="true" />
+                          </span>
                           <div className="min-w-0">
                             <p className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
                               {timingLabel} · {formatTime12h(alert.slotTime)}
@@ -202,6 +242,122 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                           <X className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
+
+                      {/* Aesthetic Media Stage inside Notification Card */}
+                      {heroVisual && (
+                        <div className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxState({
+                                items: mediaItems,
+                                index: mediaItems.indexOf(heroVisual),
+                              })
+                            }
+                            aria-label={`${t.media.openMedia}: ${heroVisual.name}`}
+                            className="w-full block relative cursor-pointer"
+                          >
+                            {isImageMedia(heroVisual) ? (
+                              <img
+                                src={heroVisual.dataUrl}
+                                alt={heroVisual.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full max-h-44 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                              />
+                            ) : (
+                              <div className="relative w-full h-36 bg-slate-950 flex items-center justify-center">
+                                <video
+                                  src={heroVisual.dataUrl}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover opacity-85"
+                                />
+                                <span className="absolute w-10 h-10 rounded-full bg-slate-900/80 border border-white/20 text-white flex items-center justify-center">
+                                  <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent flex items-center justify-between text-[11px] text-white">
+                              <span className="truncate font-medium">
+                                {heroVisual.name}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 font-mono-num shrink-0">
+                                {isVideoMedia(heroVisual)
+                                  ? t.media.videoBadge
+                                  : isGifMedia(heroVisual)
+                                  ? t.media.gifBadge
+                                  : t.media.imageBadge}
+                                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                              </span>
+                            </div>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Inline Acoustic Card when Audio is Attached */}
+                      {firstAudio && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                              <FileAudio
+                                className="w-3.5 h-3.5 text-[var(--accent)] shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{firstAudio.name}</span>
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <AudioWaveformVisual compact />
+                              <span className="text-[11px] font-mono-num text-slate-400">
+                                {formatBytes(firstAudio.size)}
+                              </span>
+                            </div>
+                          </div>
+                          <audio
+                            src={firstAudio.dataUrl}
+                            controls
+                            preload="metadata"
+                            className="w-full h-8"
+                          />
+                        </div>
+                      )}
+
+                      {/* Multi-Media Quick Strip */}
+                      {mediaItems.length > 1 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto">
+                          {mediaItems.map((item, idx) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                setLightboxState({ items: mediaItems, index: idx })
+                              }
+                              aria-label={item.name}
+                              className="w-11 h-11 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer hover:border-[var(--accent)]"
+                            >
+                              {isImageMedia(item) ? (
+                                <img
+                                  src={item.dataUrl}
+                                  alt={item.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : isVideoMedia(item) ? (
+                                <Film
+                                  className="w-4 h-4 text-slate-500"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <FileAudio
+                                  className="w-4 h-4 text-[var(--accent)]"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -249,46 +405,80 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
             </div>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              {upcomingReminders.map((item) => (
-                <div
-                  key={item.id}
-                  className="px-4 py-3 bg-white dark:bg-slate-900 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {item.subtaskTitle
-                        ? `${t.notifications.subtaskTag}: ${item.subtaskTitle}`
-                        : item.label || t.notifications.exactTag}
-                      {item.advanceMinutes > 0
-                        ? ` · ${t.notifications.advanceTag(item.advanceMinutes)}`
-                        : ''}
-                    </p>
+              {upcomingReminders.map((item) => {
+                const task = tasks.find((tItem) => tItem.id === item.taskId);
+                const thumb = task?.attachments?.find(
+                  (a) => isImageMedia(a) && isPlayableMediaUrl(a)
+                );
+                return (
+                  <div
+                    key={item.id}
+                    className="px-4 py-3 bg-white dark:bg-slate-900 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {thumb && (
+                        <img
+                          src={thumb.dataUrl}
+                          alt={thumb.name}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-800 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {item.subtaskTitle
+                            ? `${t.notifications.subtaskTag}: ${item.subtaskTitle}`
+                            : item.label || t.notifications.exactTag}
+                          {item.advanceMinutes > 0
+                            ? ` · ${t.notifications.advanceTag(item.advanceMinutes)}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-xs font-mono-num text-slate-600 dark:text-slate-300">
+                        <Clock
+                          className="w-3.5 h-3.5 text-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                        {formatTime12h(item.time)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onInspectTask(item.taskId);
+                          onClose();
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                      >
+                        {t.notifications.openTask}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="inline-flex items-center gap-1 text-xs font-mono-num text-slate-600 dark:text-slate-300">
-                      <Clock className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-                      {formatTime12h(item.time)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onInspectTask(item.taskId);
-                        onClose();
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                    >
-                      {t.notifications.openTask}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </div>
+
+      {/* Lightbox for inspecting notification media */}
+      {lightboxState && (
+        <MediaLightbox
+          items={lightboxState.items}
+          activeIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+          onChangeIndex={(nextIdx) =>
+            setLightboxState((prev) =>
+              prev ? { ...prev, index: nextIdx } : null
+            )
+          }
+          language={language}
+        />
+      )}
     </div>
   );
 };

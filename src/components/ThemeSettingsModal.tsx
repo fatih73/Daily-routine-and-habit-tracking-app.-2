@@ -16,7 +16,11 @@ import { AccentThemeId, AppPreferences } from '../types/planner';
 import { playCompletionChime, playSubtleClick } from '../utils/sound';
 import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
 import {
+  checkExactAlarmPermission,
+  ExactAlarmState,
   getSystemNotificationState,
+  openExactAlarmSettings,
+  refreshSystemNotificationState,
   requestSystemNotificationPermission,
   SystemNotificationState,
 } from '../utils/notifications';
@@ -30,6 +34,7 @@ interface ThemeSettingsModalProps {
   onResetDemoData: () => void;
   onTestReminder: (kind?: 'exact' | 'advance') => void;
   onOpenNotificationScreen: () => void;
+  nativeScheduledCount?: number;
 }
 
 const ACCENT_IDS: { id: AccentThemeId; swatch: string }[] = [
@@ -51,15 +56,26 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
   onResetDemoData,
   onTestReminder,
   onOpenNotificationScreen,
+  nativeScheduledCount = 0,
 }) => {
   const [permState, setPermState] = useState<SystemNotificationState>(() =>
     getSystemNotificationState()
   );
+  const [exactAlarmState, setExactAlarmState] =
+    useState<ExactAlarmState>('unsupported');
 
   useEffect(() => {
-    if (isOpen) {
-      setPermState(getSystemNotificationState());
-    }
+    if (!isOpen) return;
+    let active = true;
+    void refreshSystemNotificationState().then((next) => {
+      if (active) setPermState(next);
+    });
+    void checkExactAlarmPermission().then((next) => {
+      if (active) setExactAlarmState(next);
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -399,6 +415,33 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                   <p className="font-semibold">{t.settings.blockedGuideTitle}</p>
                   <p className="opacity-90">{t.settings.blockedGuideBody}</p>
                 </div>
+              )}
+
+              {exactAlarmState !== 'unsupported' && (
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    {t.settings.exactAlarmLabel}
+                  </span>
+                  {exactAlarmState === 'granted' ? (
+                    <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                      {t.settings.exactAlarmReady}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void openExactAlarmSettings()}
+                      className="font-medium text-[var(--accent-strong)] dark:text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      {t.settings.openExactAlarmSettings}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {nativeScheduledCount > 0 && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                  {t.settings.nativeScheduleSummary(nativeScheduledCount)}
+                </p>
               )}
             </div>
 

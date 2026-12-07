@@ -1,17 +1,24 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
+  FileAudio,
   FileText,
   Paperclip,
+  Play,
   Plus,
   X,
   XCircle,
 } from 'lucide-react';
-import { AppLanguage, TaskItem, TaskOutcomeStatus } from '../types/planner';
+import {
+  AppLanguage,
+  MediaAttachment,
+  TaskItem,
+  TaskOutcomeStatus,
+} from '../types/planner';
 import {
   addDays,
   formatDateKey,
@@ -30,6 +37,14 @@ import {
   parseDateKey,
 } from '../utils/scheduler';
 import { getTranslations, translateCategory } from '../i18n/translations';
+import {
+  isAudioMedia,
+  isGifMedia,
+  isImageMedia,
+  isPlayableMediaUrl,
+  isVideoMedia,
+  MediaLightbox,
+} from './MediaAttachments';
 
 interface TodayViewProps {
   tasks: TaskItem[];
@@ -76,6 +91,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onOpenNewTask,
   onUiClick,
 }) => {
+  const [lightboxState, setLightboxState] = useState<{
+    items: MediaAttachment[];
+    index: number;
+  } | null>(null);
+
   const t = getTranslations(language);
   const todayKey = formatDateKey(new Date());
   const weekKeys = getWeekDateKeys(selectedDateKey);
@@ -139,6 +159,24 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const hasNotes =
       Boolean(task.generalNote.trim()) ||
       Object.values(record?.slots || {}).some((s) => Boolean(s.note?.trim()));
+
+    const previewMedia: MediaAttachment[] = [];
+    const seenMediaIds = new Set<string>();
+    const addPreviewMedia = (items?: MediaAttachment[]) => {
+      if (!items) return;
+      for (const att of items) {
+        if (seenMediaIds.has(att.id) || !isPlayableMediaUrl(att)) continue;
+        if (isImageMedia(att) || isVideoMedia(att) || isAudioMedia(att)) {
+          seenMediaIds.add(att.id);
+          previewMedia.push(att);
+        }
+      }
+    };
+    addPreviewMedia(task.attachments);
+    (task.subtasks ?? []).forEach((s) => addPreviewMedia(s.attachments));
+    Object.values(record?.slots ?? {}).forEach((s) =>
+      addPreviewMedia(s.attachments)
+    );
 
     return (
       <div
@@ -285,6 +323,74 @@ export const TodayView: React.FC<TodayViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Aesthetic Inline Media Preview Strip */}
+        {previewMedia.length > 0 && (
+          <div className="px-4 pb-3 pl-12 flex items-center gap-2 overflow-x-auto">
+            {previewMedia.slice(0, 6).map((media, idx) => (
+              <button
+                key={media.id}
+                type="button"
+                onClick={() => {
+                  onUiClick?.();
+                  setLightboxState({ items: previewMedia, index: idx });
+                }}
+                aria-label={`${t.media.openMedia}: ${media.name}`}
+                className="group relative shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 hover:border-[var(--accent)] transition-colors cursor-pointer"
+              >
+                {isImageMedia(media) ? (
+                  <div className="relative w-16 h-12">
+                    <img
+                      src={media.dataUrl}
+                      alt={media.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                    {isGifMedia(media) && (
+                      <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-slate-950/75 text-[9px] font-mono-num font-semibold text-white">
+                        {t.media.gifBadge}
+                      </span>
+                    )}
+                  </div>
+                ) : isVideoMedia(media) ? (
+                  <div className="relative w-16 h-12 bg-slate-950 flex items-center justify-center">
+                    <video
+                      src={media.dataUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-cover opacity-80"
+                    />
+                    <span className="absolute w-6 h-6 rounded-full bg-slate-900/80 text-white flex items-center justify-center">
+                      <Play className="w-3 h-3 ml-0.5" aria-hidden="true" />
+                    </span>
+                  </div>
+                ) : (
+                  <div className="h-12 px-2.5 flex items-center gap-2 bg-slate-50 dark:bg-slate-900 max-w-[160px]">
+                    <span className="w-7 h-7 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
+                      <FileAudio className="w-3.5 h-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {media.name}
+                    </span>
+                  </div>
+                )}
+              </button>
+            ))}
+            {previewMedia.length > 6 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick?.();
+                  setLightboxState({ items: previewMedia, index: 6 });
+                }}
+                className="h-12 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-mono-num font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+              >
+                +{previewMedia.length - 6}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Time Slots List */}
         <div className="border-t border-slate-100 dark:border-slate-800/80 divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -665,6 +771,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
             {flexibleTemplates.map((task) => renderTaskRow(task))}
           </div>
         </section>
+      )}
+
+      {lightboxState && (
+        <MediaLightbox
+          items={lightboxState.items}
+          activeIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+          onChangeIndex={(nextIdx) =>
+            setLightboxState((prev) =>
+              prev ? { ...prev, index: nextIdx } : null
+            )
+          }
+          language={language}
+        />
       )}
     </div>
   );

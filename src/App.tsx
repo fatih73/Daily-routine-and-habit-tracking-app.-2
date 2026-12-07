@@ -53,10 +53,16 @@ import {
 import { createSeedTasks } from './data/seedData';
 import { getTranslations, LANGUAGE_OPTIONS } from './i18n/translations';
 import {
+  clearAllNativePendingNotifications,
   dispatchSystemNotification,
   getSystemNotificationState,
+  initNativeNotifications,
+  isNativeCapacitorPlatform,
+  refreshSystemNotificationState,
   registerNotificationServiceWorker,
   requestSystemNotificationPermission,
+  subscribeToNativeNotificationEvents,
+  syncNativeScheduledNotifications,
   SystemNotificationState,
 } from './utils/notifications';
 import { TodayView } from './components/TodayView';
@@ -102,6 +108,7 @@ export function App() {
   const [permState, setPermState] = useState<SystemNotificationState>(() =>
     getSystemNotificationState()
   );
+  const [nativeScheduledCount, setNativeScheduledCount] = useState<number>(0);
 
   const triggeredReminderIds = useRef<Set<string>>(
     loadTriggeredReminderIds(formatDateKey(new Date()))
@@ -112,7 +119,7 @@ export function App() {
 
   const t = useMemo(() => getTranslations(preferences.language), [preferences.language]);
 
-  // Hydrate oversized media attachments from IndexedDB on initial boot
+  // Hydrate oversized media attachments from IndexedDB & initialize notification channels/permissions on boot
   useEffect(() => {
     let active = true;
     void hydrateStoredTasks(tasksRef.current).then((hydrated) => {
@@ -120,10 +127,72 @@ export function App() {
       setTasks(hydrated);
     });
     void registerNotificationServiceWorker();
+
+    void refreshSystemNotificationState().then(async (state) => {
+      if (!active) return;
+      setPermState(state);
+      if (
+        isNativeCapacitorPlatform() &&
+        preferences.notificationsEnabled &&
+        state === 'default'
+      ) {
+        const next = await requestSystemNotificationPermission();
+        if (active) setPermState(next);
+      }
+    });
+
     return () => {
       active = false;
     };
   }, []);
+
+  // Keep native Android notification channels & action buttons localized
+  useEffect(() => {
+    void initNativeNotifications({
+      channelRemindersName: t.notifications.channelRemindersName,
+      channelRemindersDesc: t.notifications.channelRemindersDesc,
+      channelOutcomesName: t.notifications.channelOutcomesName,
+      channelOutcomesDesc: t.notifications.channelOutcomesDesc,
+      markDone: t.notifications.markDone,
+      markFailed: t.notifications.markFailed,
+    });
+  }, [t.notifications]);
+
+  // Sync 7-day native background alarm schedule whenever tasks, advance settings, or permissions change
+  useEffect(() => {
+    if (!isNativeCapacitorPlatform()) return;
+    let active = true;
+
+    if (
+      preferences.notificationsEnabled &&
+      (permState === 'granted' || permState === 'native')
+    ) {
+      void syncNativeScheduledNotifications(
+        tasks,
+        preferences.advanceReminderMinutes,
+        {
+          advanceTitle: t.notifications.systemNotificationAdvanceTitle,
+          exactTitle: t.notifications.systemNotificationExactTitle,
+        }
+      ).then((count) => {
+        if (active) setNativeScheduledCount(count);
+      });
+    } else {
+      void clearAllNativePendingNotifications().then(() => {
+        if (active) setNativeScheduledCount(0);
+      });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [
+    tasks,
+    preferences.notificationsEnabled,
+    preferences.advanceReminderMinutes,
+    permState,
+    t.notifications,
+  ]);
 
   // Sync theme polarity, accent palette & language to <html>
   useEffect(() => {
@@ -526,7 +595,7 @@ export function App() {
     ]
   );
 
-  // Handle Service Worker notification click actions + URL action query params
+  // Handle Service Worker & Native Capacitor notification click/action events
   useEffect(() => {
     const processAction = (
       action: string,
@@ -539,6 +608,9 @@ export function App() {
       }
     ) => {
       const dateStr = data.dateStr || formatDateKey(new Date());
+      if (data.alertId) {
+        setActiveAlerts((prev) => prev.filter((a) => a.id !== data.alertId));
+      }
       if (data.taskId) {
         setInspectedTaskId(data.taskId);
       }
@@ -583,6 +655,43 @@ export function App() {
       }
     };
 
+    const unsubNative = subscribeToNativeNotificationEvents({
+      onAction: (actionId, extra) => {
+        processAction(actionId, {
+          alertId: extra.alertId,
+          taskId: extra.taskId,
+          slotId: extra.slotId,
+          subtaskId: extra.subtaskId,
+          dateStr: extra.dateStr,
+        });
+      },
+      onForegroundReceive: (extra) => {
+        if (!extra.alertId || !extra.taskId) return;
+        const alertId = extra.alertId;
+        const mins = extra.minutesBefore ? Number(extra.minutesBefore) : undefined;
+        setActiveAlerts((prev) => {
+          if (prev.some((a) => a.id === alertId)) return prev;
+          return [
+            ...prev,
+            {
+              id: alertId,
+              taskId: extra.taskId || '',
+              taskTitle: extra.taskTitle || '',
+              slotId: extra.slotId || '',
+              slotTime: extra.slotTime || '09:00',
+              slotLabel: extra.slotLabel,
+              subtaskId: extra.subtaskId,
+              subtaskTitle: extra.subtaskTitle,
+              dateStr: extra.dateStr || formatDateKey(new Date()),
+              triggeredAt: new Date().toISOString(),
+              kind: extra.kind === 'advance' ? 'advance' : 'exact',
+              minutesBefore: mins,
+            },
+          ];
+        });
+      },
+    });
+
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       const onSwMessage = (event: MessageEvent) => {
         const msg = event.data;
@@ -606,10 +715,13 @@ export function App() {
       }
 
       return () => {
+        unsubNative();
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       };
     }
-    return undefined;
+    return () => {
+      unsubNative();
+    };
   }, [handleSetSlotOutcome, handleSetSubtaskOutcome]);
 
   const inspectedTask = useMemo(
@@ -1251,12 +1363,16 @@ export function App() {
 
       <ThemeSettingsModal
         isOpen={themeModalOpen}
-        onClose={() => setThemeModalOpen(false)}
+        onClose={() => {
+          setThemeModalOpen(false);
+          void refreshSystemNotificationState().then(setPermState);
+        }}
         preferences={preferences}
         onUpdatePreferences={setPreferences}
         onResetDemoData={handleResetDemoData}
         onTestReminder={handleTestReminder}
         onOpenNotificationScreen={() => setNotificationScreenOpen(true)}
+        nativeScheduledCount={nativeScheduledCount}
       />
 
       <NotificationScreenModal

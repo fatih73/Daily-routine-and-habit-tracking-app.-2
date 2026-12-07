@@ -1,9 +1,23 @@
 import React from 'react';
-import { Bell, Check, Maximize2, X, XCircle } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Bell,
+  Check,
+  FileAudio,
+  Film,
+  Maximize2,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { AppLanguage, ReminderAlert, TaskItem } from '../types/planner';
 import { formatTime12h } from '../utils/scheduler';
 import { getTranslations } from '../i18n/translations';
-import { isImageMedia } from './MediaAttachments';
+import {
+  isAudioMedia,
+  isImageMedia,
+  isPlayableMediaUrl,
+  isVideoMedia,
+} from './MediaAttachments';
 
 interface ReminderToastStackProps {
   alerts: ReminderAlert[];
@@ -34,85 +48,124 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
       aria-live="polite"
       aria-label={t.notifications.screenTitle}
     >
-      {alerts.slice(0, 3).map((alert) => {
-        const task = tasks.find((item) => item.id === alert.taskId);
-        const thumb = task?.attachments?.find(
-          (a) =>
-            isImageMedia(a) && a.dataUrl && !a.dataUrl.startsWith('idb://')
-        );
-        const kindLabel =
-          alert.kind === 'advance' && alert.minutesBefore
-            ? t.notifications.advanceTag(alert.minutesBefore)
-            : t.notifications.exactTag;
+      <AnimatePresence initial={false}>
+        {alerts.slice(0, 3).map((alert) => {
+          const task = tasks.find((item) => item.id === alert.taskId);
+          const allTaskMedia = [
+            ...(task?.attachments ?? []),
+            ...(task?.subtasks?.find((s) => s.id === alert.subtaskId)
+              ?.attachments ?? []),
+          ].filter(isPlayableMediaUrl);
 
-        return (
-          <div
-            key={alert.id}
-            className="rounded-2xl border border-slate-200 dark:border-slate-700 ring-1 ring-slate-900/5 dark:ring-white/10 bg-white dark:bg-slate-900 shadow-2xl p-4 flex items-start justify-between gap-3"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              {thumb ? (
-                <img
-                  src={thumb.dataUrl}
-                  alt={thumb.name}
-                  className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                />
-              ) : (
-                <span className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" aria-hidden="true" />
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
-                  {kindLabel} · {formatTime12h(alert.slotTime)}
-                  {alert.subtaskTitle
-                    ? ` · ${alert.subtaskTitle}`
-                    : alert.slotLabel
-                    ? ` · ${alert.slotLabel}`
-                    : ''}
-                </p>
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {alert.taskTitle}
-                </p>
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onCompleteFromAlert(alert)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium hover:bg-[var(--accent-hover)] cursor-pointer whitespace-nowrap"
-                  >
-                    <Check className="w-3 h-3" aria-hidden="true" />
-                    <span>{t.notifications.markDone}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onFailFromAlert(alert)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-medium hover:bg-rose-100 dark:hover:bg-rose-950/70 cursor-pointer whitespace-nowrap"
-                  >
-                    <XCircle className="w-3 h-3" aria-hidden="true" />
-                    <span>{t.notifications.markFailed}</span>
-                  </button>
+          const thumbImg = allTaskMedia.find(isImageMedia);
+          const thumbVideo = allTaskMedia.find(isVideoMedia);
+          const thumbAudio = allTaskMedia.find(isAudioMedia);
+
+          const kindLabel =
+            alert.kind === 'advance' && alert.minutesBefore
+              ? t.notifications.advanceTag(alert.minutesBefore)
+              : t.notifications.exactTag;
+
+          return (
+            <motion.div
+              key={alert.id}
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+              className="rounded-2xl border border-slate-200 dark:border-slate-700 ring-1 ring-slate-900/5 dark:ring-white/10 bg-white dark:bg-slate-900 shadow-2xl p-4 flex items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                {thumbImg ? (
                   <button
                     type="button"
                     onClick={onOpenNotificationScreen}
+                    className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
                     aria-label={t.header.openNotificationScreen}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <img
+                      src={thumbImg.dataUrl}
+                      alt={thumbImg.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
                   </button>
+                ) : thumbVideo ? (
+                  <button
+                    type="button"
+                    onClick={onOpenNotificationScreen}
+                    className="w-12 h-12 rounded-xl bg-slate-950 text-white border border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label={t.header.openNotificationScreen}
+                  >
+                    <Film className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                ) : thumbAudio ? (
+                  <button
+                    type="button"
+                    onClick={onOpenNotificationScreen}
+                    className="w-12 h-12 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label={t.header.openNotificationScreen}
+                  >
+                    <FileAudio className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                )}
+
+                <div className="min-w-0">
+                  <p className="text-xs font-mono-num text-slate-500 dark:text-slate-400">
+                    {kindLabel} · {formatTime12h(alert.slotTime)}
+                    {alert.subtaskTitle
+                      ? ` · ${alert.subtaskTitle}`
+                      : alert.slotLabel
+                      ? ` · ${alert.slotLabel}`
+                      : ''}
+                  </p>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {alert.taskTitle}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onCompleteFromAlert(alert)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium hover:bg-[var(--accent-hover)] cursor-pointer whitespace-nowrap"
+                    >
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                      <span>{t.notifications.markDone}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onFailFromAlert(alert)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-medium hover:bg-rose-100 dark:hover:bg-rose-950/70 cursor-pointer whitespace-nowrap"
+                    >
+                      <XCircle className="w-3 h-3" aria-hidden="true" />
+                      <span>{t.notifications.markFailed}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenNotificationScreen}
+                      aria-label={t.header.openNotificationScreen}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onDismiss(alert.id)}
-              aria-label={t.notifications.dismiss}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
+              <button
+                type="button"
+                onClick={() => onDismiss(alert.id)}
+                aria-label={t.notifications.dismiss}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 };
