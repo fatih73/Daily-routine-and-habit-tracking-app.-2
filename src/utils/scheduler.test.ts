@@ -2,17 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  collectOutcomeMedia,
   findDueReminders,
+  formatDisplayDate,
   getFrequencySummary,
   getPeriodQuotaProgress,
+  getSlotStatus,
+  getSubtaskStatus,
+  getSubtasksProgress,
+  getTaskDayOutcomeSummary,
   getTaskDayProgress,
   isTaskScheduledForDate,
   normalizeSlotsForCount,
+  setSlotOutcome,
+  setSubtaskOutcome,
   toggleSlotCompletion,
   toggleWholeTaskCompletion,
   updateSlotNote,
 } from './scheduler';
 import { TaskItem } from '../types/planner';
+import { MAX_FILE_BYTES } from '../components/MediaAttachments';
 
 function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
   return {
@@ -125,21 +134,106 @@ test('slot-specific notes persist independently of completion state', () => {
   assert.equal(task.logs['2026-11-23'].slots['s2'].completed, false);
 });
 
-test('findDueReminders triggers only for incomplete enabled slots at matching HH:MM', () => {
-  let task = makeTask();
+test('findDueReminders triggers exact and advance reminders for slots and subtasks', () => {
+  let task = makeTask({
+    subtasks: [
+      { id: 'sub1', title: 'Prep kit', reminderTime: '14:15', reminderEnabled: true },
+    ],
+  });
   task = toggleSlotCompletion(task, '2026-11-23', 's1'); // s1 (09:00) is done
 
   const seen = new Set<string>();
   const at0900 = findDueReminders([task], '2026-11-23', '09:00', seen);
   assert.equal(at0900.length, 0);
 
-  const at1400 = findDueReminders([task], '2026-11-23', '14:00', seen);
-  assert.equal(at1400.length, 1);
-  assert.equal(at1400[0].slotId, 's2');
+  // Advance reminder 15 mins before 14:00 -> fires at 13:45
+  const at1345 = findDueReminders([task], '2026-11-23', '13:45', seen, {
+    globalAdvanceMinutes: 15,
+  });
+  assert.equal(at1345.length, 1);
+  assert.equal(at1345[0].kind, 'advance');
+  assert.equal(at1345[0].minutesBefore, 15);
+  assert.equal(at1345[0].slotId, 's2');
 
-  seen.add(at1400[0].id);
-  const repeat1400 = findDueReminders([task], '2026-11-23', '14:00', seen);
+  // At 14:00, exact reminder for s2 AND 15m advance reminder for subtask sub1 (14:15)
+  const at1400 = findDueReminders([task], '2026-11-23', '14:00', seen, {
+    globalAdvanceMinutes: 15,
+  });
+  assert.equal(at1400.length, 2);
+  const exactSlot = at1400.find((a) => a.kind === 'exact');
+  const advSub = at1400.find((a) => a.subtaskId === 'sub1');
+  assert.equal(exactSlot?.slotId, 's2');
+  assert.equal(advSub?.kind, 'advance');
+
+  at1400.forEach((a) => seen.add(a.id));
+  const repeat1400 = findDueReminders([task], '2026-11-23', '14:00', seen, {
+    globalAdvanceMinutes: 15,
+  });
   assert.equal(repeat1400.length, 0);
+});
+
+test('failure status, subtasks outcome, and outcome media collection work accurately', () => {
+  let task = makeTask({
+    attachments: [
+      {
+        id: 'att-always',
+        name: 'guide.png',
+        type: 'image/png',
+        size: 100,
+        dataUrl: 'data:image/png;base64,AAA',
+        createdAt: '2026-11-23T08:00:00Z',
+        triggerOn: 'always',
+      },
+      {
+        id: 'att-win',
+        name: 'win.gif',
+        type: 'image/gif',
+        size: 200,
+        dataUrl: 'data:image/gif;base64,BBB',
+        createdAt: '2026-11-23T08:00:00Z',
+        triggerOn: 'success',
+      },
+      {
+        id: 'att-fail',
+        name: 'fail.mp3',
+        type: 'audio/mpeg',
+        size: 300,
+        dataUrl: 'data:audio/mpeg;base64,CCC',
+        createdAt: '2026-11-23T08:00:00Z',
+        triggerOn: 'failure',
+      },
+    ],
+    subtasks: [{ id: 'sub1', title: 'Step A' }],
+  });
+
+  task = setSlotOutcome(task, '2026-11-23', 's1', 'failed');
+  assert.equal(getSlotStatus(task.logs['2026-11-23'].slots['s1']), 'failed');
+  assert.equal(getTaskDayOutcomeSummary(task, '2026-11-23').status, 'failed');
+
+  task = setSubtaskOutcome(task, '2026-11-23', 'sub1', 'completed');
+  assert.equal(getSubtaskStatus(task, '2026-11-23', 'sub1'), 'completed');
+  assert.deepEqual(getSubtasksProgress(task, '2026-11-23'), {
+    doneCount: 1,
+    failedCount: 0,
+    totalCount: 1,
+  });
+
+  const winMedia = collectOutcomeMedia(task, 'completed');
+  assert.equal(winMedia.length, 1);
+  assert.equal(winMedia[0].id, 'att-win');
+
+  const failMedia = collectOutcomeMedia(task, 'failed');
+  assert.equal(failMedia.length, 1);
+  assert.equal(failMedia[0].id, 'att-fail');
+});
+
+test('multilingual summaries and 20 MB upload cap are configured cleanly', () => {
+  assert.equal(MAX_FILE_BYTES, 20 * 1024 * 1024);
+  const task = makeTask();
+  assert.equal(getFrequencySummary(task, 'en'), 'Daily · 3x/day');
+  assert.equal(getFrequencySummary(task, 'tr'), 'Günlük · Günde 3 kez');
+  assert.equal(getFrequencySummary(task, 'ku'), 'Rojane · 3x/roj');
+  assert.ok(formatDisplayDate('2026-11-23', 'ku').length > 0);
 });
 
 test('normalizeSlotsForCount and addDays behave cleanly', () => {
@@ -150,5 +244,4 @@ test('normalizeSlotsForCount and addDays behave cleanly', () => {
   assert.equal(slots.length, 3);
   assert.equal(slots[0].id, 'a');
   assert.equal(addDays('2026-11-23', 2), '2026-11-25');
-  assert.equal(getFrequencySummary(makeTask()), 'Daily · 3x/day');
 });

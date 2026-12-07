@@ -84,6 +84,39 @@ export function playCompletionChime(enabled: boolean, volume = 0.25): void {
   }
 }
 
+export function playFailureTone(enabled: boolean, volume = 0.25): void {
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const peak = Math.min(0.08, Math.max(0.01, volume * 0.08));
+    const notes = [392.0, 311.13]; // G4 -> Eb4 descending minor interval
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.09;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.26);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(start);
+      osc.stop(start + 0.28);
+    });
+  } catch {
+    // Ignore audio context errors
+  }
+}
+
 export function playReminderTone(enabled: boolean, volume = 0.25): void {
   if (!enabled) return;
   const ctx = getAudioContext();

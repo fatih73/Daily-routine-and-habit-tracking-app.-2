@@ -1,7 +1,26 @@
-import React from 'react';
-import { Bell, Check, Moon, RotateCcw, Sun, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Bell,
+  Check,
+  Globe,
+  Moon,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { AccentThemeId, AppPreferences } from '../types/planner';
 import { playCompletionChime, playSubtleClick } from '../utils/sound';
+import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
+import {
+  getSystemNotificationState,
+  requestSystemNotificationPermission,
+  SystemNotificationState,
+} from '../utils/notifications';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface ThemeSettingsModalProps {
   isOpen: boolean;
@@ -9,21 +28,20 @@ interface ThemeSettingsModalProps {
   preferences: AppPreferences;
   onUpdatePreferences: (next: AppPreferences) => void;
   onResetDemoData: () => void;
-  onTestReminder: () => void;
+  onTestReminder: (kind?: 'exact' | 'advance') => void;
+  onOpenNotificationScreen: () => void;
 }
 
-const ACCENT_OPTIONS: {
-  id: AccentThemeId;
-  label: string;
-  swatch: string;
-}[] = [
-  { id: 'indigo', label: 'Indigo', swatch: '#3730a3' },
-  { id: 'sage', label: 'Forest Sage', swatch: '#0f766e' },
-  { id: 'ochre', label: 'Amber Ochre', swatch: '#b45309' },
-  { id: 'cobalt', label: 'Ocean Cobalt', swatch: '#0369a1' },
-  { id: 'rose', label: 'Rose Clay', swatch: '#be123c' },
-  { id: 'graphite', label: 'Graphite', swatch: '#27272a' },
+const ACCENT_IDS: { id: AccentThemeId; swatch: string }[] = [
+  { id: 'indigo', swatch: '#3730a3' },
+  { id: 'sage', swatch: '#0f766e' },
+  { id: 'ochre', swatch: '#b45309' },
+  { id: 'cobalt', swatch: '#0369a1' },
+  { id: 'rose', swatch: '#be123c' },
+  { id: 'graphite', swatch: '#27272a' },
 ];
+
+const ADVANCE_OPTIONS = [0, 5, 10, 15, 30, 60];
 
 export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
   isOpen,
@@ -32,32 +50,31 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
   onUpdatePreferences,
   onResetDemoData,
   onTestReminder,
+  onOpenNotificationScreen,
 }) => {
+  const [permState, setPermState] = useState<SystemNotificationState>(() =>
+    getSystemNotificationState()
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      setPermState(getSystemNotificationState());
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const handleRequestNotifications = async () => {
+  const t = getTranslations(preferences.language);
+
+  const handleToggleNotifications = async () => {
     playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
-    if (typeof window === 'undefined' || !('Notification' in window)) {
+    if (!preferences.notificationsEnabled) {
+      const nextState = await requestSystemNotificationPermission();
+      setPermState(nextState);
       onUpdatePreferences({
         ...preferences,
-        notificationsEnabled: !preferences.notificationsEnabled,
+        notificationsEnabled: true,
       });
-      return;
-    }
-
-    if (!preferences.notificationsEnabled) {
-      if (Notification.permission === 'default') {
-        const result = await Notification.requestPermission();
-        onUpdatePreferences({
-          ...preferences,
-          notificationsEnabled: result === 'granted' || true,
-        });
-      } else {
-        onUpdatePreferences({
-          ...preferences,
-          notificationsEnabled: true,
-        });
-      }
     } else {
       onUpdatePreferences({
         ...preferences,
@@ -66,20 +83,41 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
     }
   };
 
+  const handleExplicitRequestPermission = async () => {
+    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+    const nextState = await requestSystemNotificationPermission();
+    setPermState(nextState);
+    if (nextState === 'granted' || nextState === 'native') {
+      onUpdatePreferences({
+        ...preferences,
+        notificationsEnabled: true,
+      });
+    }
+  };
+
+  const permissionStatusText =
+    permState === 'granted' || permState === 'native'
+      ? t.settings.statusGranted
+      : permState === 'denied'
+      ? t.settings.statusDenied
+      : permState === 'default'
+      ? t.settings.statusDefault
+      : t.settings.statusUnsupported;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="theme-settings-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <h2
             id="theme-settings-title"
             className="text-base font-semibold text-slate-900 dark:text-slate-100"
           >
-            Appearance, Audio & Reminders
+            {t.settings.title}
           </h2>
           <button
             type="button"
@@ -87,18 +125,56 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
               playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
               onClose();
             }}
-            aria-label="Close appearance settings"
+            aria-label={t.settings.close}
             className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Language Switcher: English / Turkish / Northern Kurdish */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {t.settings.languageLabel}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t.settings.languageHint}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = preferences.language === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+                      onUpdatePreferences({ ...preferences, language: opt.id });
+                    }}
+                    className={`px-3 py-2.5 rounded-xl border text-center transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold">{opt.nativeName}</span>
+                    <span className="block text-[10px] font-mono-num opacity-75 mt-0.5">
+                      {opt.code}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Polarity Switch */}
-          <div className="space-y-2.5">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Surface Mode
+              {t.settings.surfaceMode}
             </span>
             <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
               <button
@@ -114,7 +190,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 }`}
               >
                 <Sun className="w-4 h-4" aria-hidden="true" />
-                <span>Light Mode</span>
+                <span>{t.settings.lightMode}</span>
               </button>
               <button
                 type="button"
@@ -129,7 +205,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 }`}
               >
                 <Moon className="w-4 h-4" aria-hidden="true" />
-                <span>Dark Mode</span>
+                <span>{t.settings.darkMode}</span>
               </button>
             </div>
           </div>
@@ -137,10 +213,10 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
           {/* Color Theme Swatches */}
           <div className="space-y-2.5">
             <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Color Theme
+              {t.settings.colorTheme}
             </span>
             <div className="grid grid-cols-3 gap-2">
-              {ACCENT_OPTIONS.map((theme) => {
+              {ACCENT_IDS.map((theme) => {
                 const isActive = preferences.accent === theme.id;
                 return (
                   <button
@@ -166,7 +242,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                     >
                       {isActive && <Check className="w-2.5 h-2.5" />}
                     </span>
-                    <span className="truncate">{theme.label}</span>
+                    <span className="truncate">{t.accents[theme.id]}</span>
                   </button>
                 );
               })}
@@ -184,10 +260,10 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 )}
                 <div>
                   <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Subtle Sound Feedback
+                    {t.settings.soundTitle}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Soft low-volume tones on clicks and completions
+                    {t.settings.soundHint}
                   </p>
                 </div>
               </div>
@@ -195,7 +271,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 type="button"
                 role="switch"
                 aria-checked={preferences.soundEnabled}
-                aria-label="Toggle subtle sound feedback"
+                aria-label={t.settings.soundTitle}
                 onClick={() => {
                   const nextEnabled = !preferences.soundEnabled;
                   onUpdatePreferences({
@@ -226,7 +302,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                   htmlFor="sound-volume-range"
                   className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap"
                 >
-                  Volume
+                  {t.settings.volume}
                 </label>
                 <input
                   id="sound-volume-range"
@@ -250,17 +326,17 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
             )}
           </div>
 
-          {/* Reminders & Browser Notifications */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          {/* Notifications & Advance Reminders */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5">
                 <Bell className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
                 <div>
                   <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Slot & Date Reminders
+                    {t.settings.notificationsTitle}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    In-app alerts and desktop notifications at scheduled times
+                    {t.settings.notificationsHint}
                   </p>
                 </div>
               </div>
@@ -268,8 +344,8 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 type="button"
                 role="switch"
                 aria-checked={preferences.notificationsEnabled}
-                aria-label="Toggle reminder notifications"
-                onClick={handleRequestNotifications}
+                aria-label={t.settings.notificationsTitle}
+                onClick={() => void handleToggleNotifications()}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   preferences.notificationsEnabled
                     ? 'bg-[var(--accent)]'
@@ -278,23 +354,125 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
-                    preferences.notificationsEnabled
-                      ? 'translate-x-5'
-                      : 'translate-x-0'
+                    preferences.notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>
             </div>
-            <div className="flex items-center justify-between pl-6">
+
+            {/* Live Browser / App Info Permission Status */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                  {permState === 'denied' ? (
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{t.settings.permissionStatusLabel}</span>
+                </span>
+                <span
+                  className={`font-medium ${
+                    permState === 'granted' || permState === 'native'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : permState === 'denied'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {permissionStatusText}
+                </span>
+              </div>
+
+              {permState === 'default' && (
+                <button
+                  type="button"
+                  onClick={() => void handleExplicitRequestPermission()}
+                  className="w-full py-2 px-3 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium transition-colors cursor-pointer"
+                >
+                  {t.settings.enableSystemPermission}
+                </button>
+              )}
+
+              {permState === 'denied' && (
+                <div className="text-[11px] text-rose-700 dark:text-rose-300 space-y-0.5 pt-1">
+                  <p className="font-semibold">{t.settings.blockedGuideTitle}</p>
+                  <p className="opacity-90">{t.settings.blockedGuideBody}</p>
+                </div>
+              )}
+            </div>
+
+            {/* Advance Notice Minutes */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="advance-reminder-select"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {t.settings.advanceNoticeLabel}
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {t.settings.advanceNoticeHint}
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {ADVANCE_OPTIONS.map((mins) => {
+                  const active = preferences.advanceReminderMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => {
+                        playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+                        onUpdatePreferences({
+                          ...preferences,
+                          advanceReminderMinutes: mins,
+                        });
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {mins === 0 ? t.settings.advanceOff : t.form.minutesBefore(mins)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Test & Utility Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onTestReminder('exact')}
+                  className="text-xs font-medium text-[var(--accent-strong)] dark:text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  {t.settings.previewExactReminder}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestReminder('advance')}
+                  className="text-xs font-medium text-[var(--accent-strong)] dark:text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  {t.settings.previewAdvanceReminder}
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  onTestReminder();
+                  onClose();
+                  onOpenNotificationScreen();
                 }}
-                className="text-xs font-medium text-[var(--accent-strong)] dark:text-[var(--accent)] hover:underline cursor-pointer"
+                className="text-xs font-medium text-slate-700 dark:text-slate-200 hover:underline cursor-pointer"
               >
-                Preview reminder alert
+                {t.settings.openNotificationScreen}
               </button>
+            </div>
+
+            <PWAInstallButton language={preferences.language} />
+
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -305,7 +483,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Restore sample data</span>
+                <span>{t.settings.restoreSampleData}</span>
               </button>
             </div>
           </div>

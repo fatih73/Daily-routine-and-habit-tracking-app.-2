@@ -1,12 +1,33 @@
 {
-  "background_color": "#ffffff",
+  "id": "/",
+  "name": "Cadence — Task, Habit & Calendar Workspace",
+  "short_name": "Cadence",
   "description": "Minimalist task, multi-slot habit, and calendar planner with custom themes, slot notes, media attachments, and reminders.",
   "dir": "ltr",
   "display": "standalone",
-  "name": "daily-routine-and-habit-tracking-ap-chi.vercel",
   "orientation": "any",
   "scope": "/",
-  "short_name": "daily-routine-and-habit-tracking-ap-chi.vercel",
   "start_url": "/",
-  "theme_color": "#ffffff"
+  "background_color": "#f8fafc",
+  "theme_color": "#3730a3",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

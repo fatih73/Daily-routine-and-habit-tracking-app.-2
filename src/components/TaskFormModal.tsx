@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, Minus, Plus, X } from 'lucide-react';
+import { Bell, BellOff, Minus, Plus, Trash2, X } from 'lucide-react';
 import {
+  AppLanguage,
   FrequencyType,
   MediaAttachment,
+  SubtaskItem,
   TaskItem,
   TaskKind,
   TimeSlot,
 } from '../types/planner';
 import { formatDateKey, normalizeSlotsForCount } from '../utils/scheduler';
 import { MediaAttachments } from './MediaAttachments';
+import { getTranslations, translateCategory } from '../i18n/translations';
 
 interface TaskFormModalProps {
   isOpen: boolean;
@@ -16,6 +19,7 @@ interface TaskFormModalProps {
   onSave: (task: TaskItem) => void;
   initialTask?: TaskItem | null;
   presetDate?: string;
+  language: AppLanguage;
   onUiClick?: () => void;
 }
 
@@ -28,22 +32,14 @@ const CATEGORIES = [
   'Personal',
 ];
 
-const WEEKDAYS = [
-  { day: 1, short: 'Mon' },
-  { day: 2, short: 'Tue' },
-  { day: 3, short: 'Wed' },
-  { day: 4, short: 'Thu' },
-  { day: 5, short: 'Fri' },
-  { day: 6, short: 'Sat' },
-  { day: 0, short: 'Sun' },
-];
+const WEEKDAY_NUMS = [1, 2, 3, 4, 5, 6, 0];
 
-const FREQUENCY_OPTIONS: { id: FrequencyType; label: string }[] = [
-  { id: 'daily', label: 'Daily' },
-  { id: 'custom_days', label: 'Custom Days' },
-  { id: 'weekly_target', label: 'Weekly Quota' },
-  { id: 'monthly_target', label: 'Monthly Quota' },
-  { id: 'specific_date', label: 'Specific Date' },
+const FREQUENCY_IDS: FrequencyType[] = [
+  'daily',
+  'custom_days',
+  'weekly_target',
+  'monthly_target',
+  'specific_date',
 ];
 
 export const TaskFormModal: React.FC<TaskFormModalProps> = ({
@@ -52,9 +48,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   onSave,
   initialTask,
   presetDate,
+  language,
   onUiClick,
 }) => {
   const todayKey = formatDateKey(new Date());
+  const t = getTranslations(language);
 
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<TaskKind>('habit');
@@ -65,6 +63,10 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [specificDate, setSpecificDate] = useState<string>(todayKey);
   const [dailyRepetitions, setDailyRepetitions] = useState<number>(1);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
+  const [advanceMinutes, setAdvanceMinutes] = useState<number | undefined>(undefined);
+  const [subtasks, setSubtasks] = useState<SubtaskItem[]>([]);
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [newSubtaskTime, setNewSubtaskTime] = useState('');
   const [generalNote, setGeneralNote] = useState('');
   const [attachments, setAttachments] = useState<MediaAttachment[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -72,6 +74,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setValidationError(null);
+    setNewSubtaskTitle('');
+    setNewSubtaskTime('');
     if (initialTask) {
       setTitle(initialTask.title);
       setKind(initialTask.kind);
@@ -85,6 +89,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       const count = Math.max(1, initialTask.slots.length);
       setDailyRepetitions(count);
       setSlots(initialTask.slots);
+      setAdvanceMinutes(initialTask.advanceMinutes);
+      setSubtasks(initialTask.subtasks || []);
       setGeneralNote(initialTask.generalNote);
       setAttachments(initialTask.attachments || []);
     } else {
@@ -97,6 +103,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       setSpecificDate(presetDate || todayKey);
       setDailyRepetitions(1);
       setSlots(normalizeSlotsForCount([], 1));
+      setAdvanceMinutes(undefined);
+      setSubtasks([]);
       setGeneralNote('');
       setAttachments([]);
     }
@@ -118,39 +126,70 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     );
   };
 
-  const handleSlotChange = (
-    slotId: string,
-    patch: Partial<TimeSlot>
-  ) => {
+  const handleSlotChange = (slotId: string, patch: Partial<TimeSlot>) => {
     setSlots((prev) =>
       prev.map((slot) => (slot.id === slotId ? { ...slot, ...patch } : slot))
     );
+  };
+
+  const handleAddSubtask = () => {
+    const trimmed = newSubtaskTitle.trim();
+    if (!trimmed) return;
+    onUiClick?.();
+    setSubtasks((prev) => [
+      ...prev,
+      {
+        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: trimmed,
+        reminderTime: newSubtaskTime || undefined,
+        reminderEnabled: Boolean(newSubtaskTime),
+        attachments: [],
+      },
+    ]);
+    setNewSubtaskTitle('');
+    setNewSubtaskTime('');
+  };
+
+  const handleUpdateSubtask = (id: string, patch: Partial<SubtaskItem>) => {
+    setSubtasks((prev) =>
+      prev.map((sub) => (sub.id === id ? { ...sub, ...patch } : sub))
+    );
+  };
+
+  const handleRemoveSubtask = (id: string) => {
+    onUiClick?.();
+    setSubtasks((prev) => prev.filter((sub) => sub.id !== id));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) {
-      setValidationError('Please enter a name for this task or habit.');
+      setValidationError(t.form.errNameRequired);
       return;
     }
     if (frequency === 'custom_days' && customDays.length === 0) {
-      setValidationError('Select at least one day of the week.');
+      setValidationError(t.form.errDaysRequired);
       return;
     }
     if (frequency === 'specific_date' && !specificDate) {
-      setValidationError('Choose a target calendar date.');
+      setValidationError(t.form.errDateRequired);
       return;
     }
 
     const nowIso = new Date().toISOString();
     const savedTask: TaskItem = {
-      id: initialTask?.id || `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id:
+        initialTask?.id ||
+        `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: trimmed,
       kind,
       category,
       frequency,
-      customDays: frequency === 'custom_days' ? [...customDays].sort((a, b) => a - b) : [],
+      customDays:
+        frequency === 'custom_days'
+          ? [...customDays].sort((a, b) => a - b)
+          : [],
       targetCount:
         frequency === 'weekly_target' || frequency === 'monthly_target'
           ? Math.max(1, targetCount)
@@ -162,6 +201,8 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           : initialTask?.startDate || todayKey,
       dailyRepetitions: slots.length,
       slots,
+      subtasks,
+      advanceMinutes,
       generalNote: generalNote.trim(),
       attachments,
       logs: initialTask?.logs || {},
@@ -172,6 +213,15 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     onSave(savedTask);
     onClose();
   };
+
+  const generalMedia = attachments.filter(
+    (a) => !a.triggerOn || a.triggerOn === 'always'
+  );
+  const successMedia = attachments.filter((a) => a.triggerOn === 'success');
+  const failureMedia = attachments.filter((a) => a.triggerOn === 'failure');
+
+  const removeAttachmentById = (id: string) =>
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
 
   return (
     <div
@@ -186,7 +236,9 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             id="task-form-title"
             className="text-base font-semibold text-slate-900 dark:text-slate-100"
           >
-            {initialTask ? `Edit "${initialTask.title}"` : 'Create Task or Habit'}
+            {initialTask
+              ? t.form.editTitle(initialTask.title)
+              : t.form.createTitle}
           </h2>
           <button
             type="button"
@@ -194,7 +246,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               onUiClick?.();
               onClose();
             }}
-            aria-label="Close task editor"
+            aria-label={t.form.cancel}
             className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -218,7 +270,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 htmlFor="task-title-input"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300"
               >
-                Task or Habit Name
+                {t.form.nameLabel}
               </label>
               <input
                 id="task-title-input"
@@ -228,14 +280,14 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                   setTitle(e.target.value);
                   if (validationError) setValidationError(null);
                 }}
-                placeholder="e.g., Sonda, Evening Reading, Hydration"
+                placeholder={t.form.namePlaceholder}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)] focus:border-[var(--accent)]"
               />
             </div>
 
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Entry Type
+                {t.form.entryType}
               </span>
               <div className="flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
                 <button
@@ -250,7 +302,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  Habit / Routine
+                  {t.form.habitType}
                 </button>
                 <button
                   type="button"
@@ -264,7 +316,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  Task / Plan
+                  {t.form.taskType}
                 </button>
               </div>
             </div>
@@ -272,12 +324,9 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 
           {/* Category */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="task-category-select"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              Category
-            </label>
+            <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              {t.form.category}
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {CATEGORIES.map((cat) => (
                 <button
@@ -293,7 +342,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                       : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
-                  {cat}
+                  {translateCategory(cat, language)}
                 </button>
               ))}
             </div>
@@ -303,24 +352,24 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Frequency & Calendar Rule
+                {t.form.frequencyLabel}
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {FREQUENCY_OPTIONS.map((opt) => (
+                {FREQUENCY_IDS.map((freqId) => (
                   <button
-                    key={opt.id}
+                    key={freqId}
                     type="button"
                     onClick={() => {
                       onUiClick?.();
-                      setFrequency(opt.id);
+                      setFrequency(freqId);
                     }}
                     className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                      frequency === opt.id
+                      frequency === freqId
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
                         : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    {opt.label}
+                    {t.frequencies[freqId]}
                   </button>
                 ))}
               </div>
@@ -329,16 +378,16 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             {frequency === 'custom_days' && (
               <div className="space-y-1.5">
                 <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  Select active days of the week
+                  {t.form.selectDaysHint}
                 </span>
                 <div className="grid grid-cols-7 gap-1.5">
-                  {WEEKDAYS.map((wd) => {
-                    const active = customDays.includes(wd.day);
+                  {WEEKDAY_NUMS.map((dayNum) => {
+                    const active = customDays.includes(dayNum);
                     return (
                       <button
-                        key={wd.day}
+                        key={dayNum}
                         type="button"
-                        onClick={() => handleToggleDay(wd.day)}
+                        onClick={() => handleToggleDay(dayNum)}
                         aria-pressed={active}
                         className={`py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                           active
@@ -346,7 +395,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                             : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {wd.short}
+                        {t.weekdaysShortSunFirst[dayNum]}
                       </button>
                     );
                   })}
@@ -358,11 +407,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3 bg-slate-50/70 dark:bg-slate-950/40">
                 <div>
                   <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                    Flexible Target Count
+                    {t.form.flexibleTarget}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Complete on any days{' '}
-                    {frequency === 'weekly_target' ? 'within each week' : 'within each month'}
+                    {frequency === 'weekly_target'
+                      ? t.form.flexibleTargetWeekly
+                      : t.form.flexibleTargetMonthly}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -378,7 +428,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                     <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                   <span className="w-16 text-center text-xs font-mono-num font-semibold text-slate-900 dark:text-slate-100">
-                    {targetCount}x/{frequency === 'weekly_target' ? 'wk' : 'mo'}
+                    {targetCount}x
                   </span>
                   <button
                     type="button"
@@ -403,7 +453,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                   htmlFor="specific-date-input"
                   className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
-                  Scheduled Date
+                  {t.form.scheduledDate}
                 </label>
                 <input
                   id="specific-date-input"
@@ -416,15 +466,15 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
             )}
           </div>
 
-          {/* Multiple Daily Repetitions & Individual Time Slots */}
+          {/* Multiple Daily Repetitions & Time-Based Reminders */}
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                  Daily Repetitions & Time-Based Reminders
+                  {t.form.repetitionsLabel}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Set how many times per day (e.g., 3x) with separate reminder times
+                  {t.form.repetitionsHint}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -475,7 +525,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                     onChange={(e) =>
                       handleSlotChange(slot.id, { label: e.target.value })
                     }
-                    placeholder="Optional label (e.g., Morning)"
+                    placeholder={t.form.slotLabelPlaceholder}
                     className="flex-1 min-w-[130px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
                   />
                   <button
@@ -486,7 +536,6 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                         reminderEnabled: !slot.reminderEnabled,
                       });
                     }}
-                    aria-label={`Toggle reminder for slot ${index + 1}`}
                     aria-pressed={slot.reminderEnabled}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       slot.reminderEnabled
@@ -497,47 +546,217 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                     {slot.reminderEnabled ? (
                       <>
                         <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Remind</span>
+                        <span>{t.form.remind}</span>
                       </>
                     ) : (
                       <>
                         <BellOff className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Muted</span>
+                        <span>{t.form.muted}</span>
                       </>
                     )}
                   </button>
                 </div>
               ))}
             </div>
+
+            {/* Per-Task Advance Notification Override */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-3 bg-slate-50/50 dark:bg-slate-950/30 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                  {t.form.advanceOverrideLabel}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.form.advanceOverrideHint}
+                </p>
+              </div>
+              <select
+                aria-label={t.form.advanceOverrideLabel}
+                value={advanceMinutes === undefined ? 'global' : String(advanceMinutes)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAdvanceMinutes(val === 'global' ? undefined : Number(val));
+                }}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+              >
+                <option value="global">{t.form.useGlobalAdvance}</option>
+                <option value="0">{t.form.noAdvance}</option>
+                <option value="5">{t.form.minutesBefore(5)}</option>
+                <option value="10">{t.form.minutesBefore(10)}</option>
+                <option value="15">{t.form.minutesBefore(15)}</option>
+                <option value="30">{t.form.minutesBefore(30)}</option>
+                <option value="60">{t.form.minutesBefore(60)}</option>
+              </select>
+            </div>
           </div>
 
-          {/* General Notes & Media */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+          {/* Subtasks Editor (with optional reminder time & subtask media) */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div>
+              <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                {t.form.subtasksTitle}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t.form.subtasksHint}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <input
+                type="text"
+                value={newSubtaskTitle}
+                onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddSubtask();
+                  }
+                }}
+                placeholder={t.form.subtaskTitlePlaceholder}
+                className="flex-1 min-w-[160px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+              />
+              <input
+                type="time"
+                value={newSubtaskTime}
+                onChange={(e) => setNewSubtaskTime(e.target.value)}
+                aria-label={t.inspector.addSubtaskTimePlaceholder}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-mono-num text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={handleAddSubtask}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.form.addSubtask}</span>
+              </button>
+            </div>
+
+            {subtasks.length > 0 && (
+              <div className="space-y-3">
+                {subtasks.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 p-3 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={sub.title}
+                        onChange={(e) =>
+                          handleUpdateSubtask(sub.id, { title: e.target.value })
+                        }
+                        className="flex-1 min-w-[140px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                      <input
+                        type="time"
+                        value={sub.reminderTime || ''}
+                        onChange={(e) =>
+                          handleUpdateSubtask(sub.id, {
+                            reminderTime: e.target.value || undefined,
+                            reminderEnabled: Boolean(e.target.value),
+                          })
+                        }
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSubtask(sub.id)}
+                        aria-label={`Remove ${sub.title}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <MediaAttachments
+                      attachments={sub.attachments || []}
+                      label={t.form.subtaskMedia}
+                      language={language}
+                      compact
+                      allowTriggerSelect
+                      onAdd={(att) =>
+                        handleUpdateSubtask(sub.id, {
+                          attachments: [...(sub.attachments || []), att],
+                        })
+                      }
+                      onRemove={(attId) =>
+                        handleUpdateSubtask(sub.id, {
+                          attachments: (sub.attachments || []).filter(
+                            (a) => a.id !== attId
+                          ),
+                        })
+                      }
+                      onUpdateTrigger={(attId, triggerOn) =>
+                        handleUpdateSubtask(sub.id, {
+                          attachments: (sub.attachments || []).map((a) =>
+                            a.id === attId ? { ...a, triggerOn } : a
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* General Notes & Outcome-Tagged Media */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-5">
             <div className="space-y-1.5">
               <label
                 htmlFor="task-general-note"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300"
               >
-                General Notes
+                {t.form.generalNotes}
               </label>
               <textarea
                 id="task-general-note"
                 rows={3}
                 value={generalNote}
                 onChange={(e) => setGeneralNote(e.target.value)}
-                placeholder="Instructions, checklist guidelines, or context..."
+                placeholder={t.form.generalNotesPlaceholder}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)] resize-y"
               />
             </div>
 
             <MediaAttachments
-              attachments={attachments}
-              label="General Media & Files"
-              onAdd={(att) => setAttachments((prev) => [...prev, att])}
-              onRemove={(id) =>
-                setAttachments((prev) => prev.filter((a) => a.id !== id))
+              attachments={generalMedia}
+              label={t.form.generalMediaTitle}
+              language={language}
+              defaultTriggerOn="always"
+              onAdd={(att) =>
+                setAttachments((prev) => [...prev, { ...att, triggerOn: 'always' }])
               }
+              onRemove={removeAttachmentById}
             />
+
+            <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5">
+              <MediaAttachments
+                attachments={successMedia}
+                label={t.form.successMediaTitle}
+                language={language}
+                compact
+                defaultTriggerOn="success"
+                onAdd={(att) =>
+                  setAttachments((prev) => [...prev, { ...att, triggerOn: 'success' }])
+                }
+                onRemove={removeAttachmentById}
+              />
+            </div>
+
+            <div className="rounded-xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20 p-3.5">
+              <MediaAttachments
+                attachments={failureMedia}
+                label={t.form.failureMediaTitle}
+                language={language}
+                compact
+                defaultTriggerOn="failure"
+                onAdd={(att) =>
+                  setAttachments((prev) => [...prev, { ...att, triggerOn: 'failure' }])
+                }
+                onRemove={removeAttachmentById}
+              />
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3">
@@ -549,13 +768,13 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               }}
               className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Cancel
+              {t.form.cancel}
             </button>
             <button
               type="submit"
               className="px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
-              {initialTask ? 'Save Changes' : 'Create Entry'}
+              {initialTask ? t.form.saveChanges : t.form.createEntry}
             </button>
           </div>
         </form>

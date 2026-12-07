@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  BellRing,
   Calendar as CalendarIcon,
   CheckCircle2,
   Layers,
@@ -14,31 +15,50 @@ import {
 } from 'lucide-react';
 import {
   ActiveView,
+  AppLanguage,
   AppPreferences,
   ReminderAlert,
   TaskItem,
+  TaskOutcomeStatus,
 } from './types/planner';
 import {
+  collectOutcomeMedia,
   findDueReminders,
   formatDateKey,
   formatDisplayDate,
   formatTime12h,
-  isTaskScheduledForDate,
+  getSlotStatus,
+  getUpcomingRemindersForDate,
+  setSlotOutcome,
+  setSubtaskOutcome,
+  setWholeTaskOutcome,
   toggleSlotCompletion,
   toggleWholeTaskCompletion,
 } from './utils/scheduler';
 import {
+  hydrateStoredTasks,
   loadPreferences,
   loadTasks,
+  loadTriggeredReminderIds,
   savePreferences,
   saveTasks,
+  saveTriggeredReminderIds,
 } from './utils/storage';
 import {
   playCompletionChime,
+  playFailureTone,
   playReminderTone,
   playSubtleClick,
 } from './utils/sound';
 import { createSeedTasks } from './data/seedData';
+import { getTranslations, LANGUAGE_OPTIONS } from './i18n/translations';
+import {
+  dispatchSystemNotification,
+  getSystemNotificationState,
+  registerNotificationServiceWorker,
+  requestSystemNotificationPermission,
+  SystemNotificationState,
+} from './utils/notifications';
 import { TodayView } from './components/TodayView';
 import { CalendarView } from './components/CalendarView';
 import { RoutinesView } from './components/RoutinesView';
@@ -46,6 +66,12 @@ import { TaskInspector } from './components/TaskInspector';
 import { TaskFormModal } from './components/TaskFormModal';
 import { ThemeSettingsModal } from './components/ThemeSettingsModal';
 import { ReminderToastStack } from './components/ReminderToastStack';
+import { NotificationScreenModal } from './components/NotificationScreenModal';
+import {
+  OutcomeMediaShowcase,
+  OutcomeMediaState,
+} from './components/OutcomeMediaPlayer';
+import { isImageMedia } from './components/MediaAttachments';
 
 export function App() {
   const [tasks, setTasks] = useState<TaskItem[]>(() => loadTasks());
@@ -66,20 +92,49 @@ export function App() {
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [presetDate, setPresetDate] = useState<string | undefined>(undefined);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [notificationScreenOpen, setNotificationScreenOpen] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [activeAlerts, setActiveAlerts] = useState<ReminderAlert[]>([]);
+  const [inAppOutcomeModal, setInAppOutcomeModal] =
+    useState<OutcomeMediaState | null>(null);
+  const [notificationOutcomePreview, setNotificationOutcomePreview] =
+    useState<OutcomeMediaState | null>(null);
+  const [permState, setPermState] = useState<SystemNotificationState>(() =>
+    getSystemNotificationState()
+  );
 
-  const triggeredReminderIds = useRef<Set<string>>(new Set());
+  const triggeredReminderIds = useRef<Set<string>>(
+    loadTriggeredReminderIds(formatDateKey(new Date()))
+  );
+  const triggeredDateRef = useRef<string>(formatDateKey(new Date()));
+  const tasksRef = useRef<TaskItem[]>(tasks);
+  tasksRef.current = tasks;
 
-  // Sync theme polarity & accent palette to <html>
+  const t = useMemo(() => getTranslations(preferences.language), [preferences.language]);
+
+  // Hydrate oversized media attachments from IndexedDB on initial boot
+  useEffect(() => {
+    let active = true;
+    void hydrateStoredTasks(tasksRef.current).then((hydrated) => {
+      if (!active) return;
+      setTasks(hydrated);
+    });
+    void registerNotificationServiceWorker();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync theme polarity, accent palette & language to <html>
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', preferences.polarity === 'dark');
     root.setAttribute('data-accent', preferences.accent);
+    root.setAttribute('lang', preferences.language);
     savePreferences(preferences);
   }, [preferences]);
 
-  // Persist tasks to LocalStorage
+  // Persist tasks to LocalStorage + IndexedDB
   useEffect(() => {
     const result = saveTasks(tasks);
     if (!result.ok && result.error) {
@@ -89,135 +144,487 @@ export function App() {
     }
   }, [tasks, storageWarning]);
 
-  // Real-time reminder scheduler (checks every 20 seconds)
+  const clickSound = useCallback(() => {
+    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+  }, [preferences.soundEnabled, preferences.soundVolume]);
+
+  const triggerOutcomeFeedback = useCallback(
+    (
+      task: TaskItem,
+      outcome: 'completed' | 'failed',
+      source: 'app' | 'notification',
+      options?: {
+        dateKey?: string;
+        slotId?: string;
+        subtaskId?: string;
+        subtitle?: string;
+      }
+    ) => {
+      if (outcome === 'completed') {
+        playCompletionChime(preferences.soundEnabled, preferences.soundVolume);
+      } else {
+        playFailureTone(preferences.soundEnabled, preferences.soundVolume);
+      }
+
+      const media = collectOutcomeMedia(task, outcome, options);
+      if (media.length > 0) {
+        const nextState: OutcomeMediaState = {
+          outcome,
+          taskTitle: task.title,
+          subtitle: options?.subtitle,
+          media,
+          source,
+        };
+        if (source === 'notification') {
+          setNotificationOutcomePreview(nextState);
+          setNotificationScreenOpen(true);
+        } else {
+          setInAppOutcomeModal(nextState);
+        }
+      }
+
+      if (outcome === 'completed' && preferences.notificationsEnabled) {
+        const img = media.find(
+          (m) => isImageMedia(m) && m.dataUrl && !m.dataUrl.startsWith('idb://')
+        );
+        void dispatchSystemNotification({
+          title: t.notifications.systemNotificationSuccessTitle(task.title),
+          body: options?.subtitle || t.media.outcomeSuccessTitle,
+          image: img?.dataUrl,
+          tag: `outcome-${task.id}`,
+        });
+      }
+    },
+    [
+      preferences.soundEnabled,
+      preferences.soundVolume,
+      preferences.notificationsEnabled,
+      t.notifications,
+      t.media.outcomeSuccessTitle,
+    ]
+  );
+
+  // Real-time reminder scheduler (checks every 10 seconds for advance + exact alerts)
   useEffect(() => {
     const checkReminders = () => {
       const now = new Date();
       const todayKey = formatDateKey(now);
+      if (triggeredDateRef.current !== todayKey) {
+        triggeredDateRef.current = todayKey;
+        triggeredReminderIds.current = new Set();
+      }
+
       const hh = String(now.getHours()).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
       const currentHHMM = `${hh}:${mm}`;
 
       const due = findDueReminders(
-        tasks,
+        tasksRef.current,
         todayKey,
         currentHHMM,
-        triggeredReminderIds.current
+        triggeredReminderIds.current,
+        { globalAdvanceMinutes: preferences.advanceReminderMinutes }
       );
 
       if (due.length > 0) {
         due.forEach((alert) => triggeredReminderIds.current.add(alert.id));
+        saveTriggeredReminderIds(todayKey, triggeredReminderIds.current);
         setActiveAlerts((prev) => [...prev, ...due]);
         playReminderTone(preferences.soundEnabled, preferences.soundVolume);
 
-        if (
-          preferences.notificationsEnabled &&
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          Notification.permission === 'granted'
-        ) {
+        if (preferences.notificationsEnabled) {
           due.forEach((alert) => {
-            try {
-              new Notification(`Cadence Reminder: ${alert.taskTitle}`, {
-                body: `${formatTime12h(alert.slotTime)}${
-                  alert.slotLabel ? ` · ${alert.slotLabel}` : ''
-                }`,
-              });
-            } catch {
-              // Ignore Notification constructor failures in sandboxed contexts
-            }
+            const matchedTask = tasksRef.current.find(
+              (item) => item.id === alert.taskId
+            );
+            const previewImg = matchedTask?.attachments?.find(
+              (a) =>
+                isImageMedia(a) &&
+                a.dataUrl &&
+                !a.dataUrl.startsWith('idb://')
+            );
+            const title =
+              alert.kind === 'advance' && alert.minutesBefore
+                ? t.notifications.systemNotificationAdvanceTitle(
+                    alert.minutesBefore,
+                    alert.taskTitle
+                  )
+                : t.notifications.systemNotificationExactTitle(alert.taskTitle);
+
+            const body = `${formatTime12h(alert.slotTime)}${
+              alert.subtaskTitle
+                ? ` · ${alert.subtaskTitle}`
+                : alert.slotLabel
+                ? ` · ${alert.slotLabel}`
+                : ''
+            }`;
+
+            void dispatchSystemNotification({
+              title,
+              body,
+              tag: alert.id,
+              image: previewImg?.dataUrl,
+              requireInteraction: alert.kind === 'exact',
+              data: {
+                alertId: alert.id,
+                taskId: alert.taskId,
+                slotId: alert.slotId,
+                subtaskId: alert.subtaskId,
+                dateStr: alert.dateStr,
+              },
+              actions: [
+                { action: 'complete', title: t.notifications.markDone },
+                { action: 'fail', title: t.notifications.markFailed },
+              ],
+            });
           });
         }
       }
     };
 
     checkReminders();
-    const timer = window.setInterval(checkReminders, 20000);
+    const timer = window.setInterval(checkReminders, 10000);
     return () => window.clearInterval(timer);
   }, [
     tasks,
     preferences.soundEnabled,
     preferences.soundVolume,
     preferences.notificationsEnabled,
+    preferences.advanceReminderMinutes,
+    t.notifications,
   ]);
 
-  const clickSound = () => {
-    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
-  };
+  const handleSetSlotOutcome = useCallback(
+    (
+      taskId: string,
+      dateKey: string,
+      slotId: string,
+      status: TaskOutcomeStatus,
+      source: 'app' | 'notification' = 'app'
+    ) => {
+      const targetTask = tasksRef.current.find((item) => item.id === taskId);
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id === taskId
+            ? setSlotOutcome(task, dateKey, slotId, status)
+            : task
+        )
+      );
+      if (targetTask && (status === 'completed' || status === 'failed')) {
+        const slot = targetTask.slots.find((s) => s.id === slotId);
+        triggerOutcomeFeedback(targetTask, status, source, {
+          dateKey,
+          slotId,
+          subtitle: slot
+            ? `${formatTime12h(slot.time)}${slot.label ? ` · ${slot.label}` : ''}`
+            : undefined,
+        });
+      } else {
+        clickSound();
+      }
+    },
+    [clickSound, triggerOutcomeFeedback]
+  );
+
+  const handleToggleSlot = useCallback(
+    (taskId: string, dateKey: string, slotId: string) => {
+      const targetTask = tasksRef.current.find((item) => item.id === taskId);
+      const currentStatus = targetTask
+        ? getSlotStatus(targetTask.logs[dateKey]?.slots[slotId])
+        : 'pending';
+      const nextCompleted = currentStatus !== 'completed';
+
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id === taskId ? toggleSlotCompletion(task, dateKey, slotId) : task
+        )
+      );
+
+      if (targetTask && nextCompleted) {
+        const slot = targetTask.slots.find((s) => s.id === slotId);
+        triggerOutcomeFeedback(targetTask, 'completed', 'app', {
+          dateKey,
+          slotId,
+          subtitle: slot
+            ? `${formatTime12h(slot.time)}${slot.label ? ` · ${slot.label}` : ''}`
+            : undefined,
+        });
+      } else {
+        clickSound();
+      }
+    },
+    [clickSound, triggerOutcomeFeedback]
+  );
+
+  const handleSetWholeTaskOutcome = useCallback(
+    (
+      taskId: string,
+      dateKey: string,
+      status: TaskOutcomeStatus,
+      source: 'app' | 'notification' = 'app'
+    ) => {
+      const targetTask = tasksRef.current.find((item) => item.id === taskId);
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id === taskId
+            ? setWholeTaskOutcome(task, dateKey, status)
+            : task
+        )
+      );
+      if (targetTask && (status === 'completed' || status === 'failed')) {
+        triggerOutcomeFeedback(targetTask, status, source, { dateKey });
+      } else {
+        clickSound();
+      }
+    },
+    [clickSound, triggerOutcomeFeedback]
+  );
+
+  const handleToggleWholeTask = useCallback(
+    (taskId: string, dateKey: string) => {
+      const targetTask = tasksRef.current.find((item) => item.id === taskId);
+      let becameDone = false;
+      setTasks((prev) =>
+        prev.map((task) => {
+          if (task.id !== taskId) return task;
+          const next = toggleWholeTaskCompletion(task, dateKey);
+          becameDone = next.slots.every(
+            (s) => next.logs[dateKey]?.slots[s.id]?.completed
+          );
+          return next;
+        })
+      );
+
+      if (targetTask && becameDone) {
+        triggerOutcomeFeedback(targetTask, 'completed', 'app', { dateKey });
+      } else {
+        clickSound();
+      }
+    },
+    [clickSound, triggerOutcomeFeedback]
+  );
+
+  const handleSetSubtaskOutcome = useCallback(
+    (
+      taskId: string,
+      dateKey: string,
+      subtaskId: string,
+      status: TaskOutcomeStatus,
+      source: 'app' | 'notification' = 'app'
+    ) => {
+      const targetTask = tasksRef.current.find((item) => item.id === taskId);
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id === taskId
+            ? setSubtaskOutcome(task, dateKey, subtaskId, status)
+            : task
+        )
+      );
+      if (targetTask && (status === 'completed' || status === 'failed')) {
+        const sub = targetTask.subtasks?.find((s) => s.id === subtaskId);
+        triggerOutcomeFeedback(targetTask, status, source, {
+          dateKey,
+          subtaskId,
+          subtitle: sub?.title,
+        });
+      } else {
+        clickSound();
+      }
+    },
+    [clickSound, triggerOutcomeFeedback]
+  );
+
+  const handleCompleteFromAlert = useCallback(
+    (alert: ReminderAlert) => {
+      if (alert.taskId !== 'preview') {
+        if (alert.subtaskId) {
+          handleSetSubtaskOutcome(
+            alert.taskId,
+            alert.dateStr,
+            alert.subtaskId,
+            'completed',
+            'notification'
+          );
+        } else {
+          handleSetSlotOutcome(
+            alert.taskId,
+            alert.dateStr,
+            alert.slotId,
+            'completed',
+            'notification'
+          );
+        }
+      } else {
+        playCompletionChime(preferences.soundEnabled, preferences.soundVolume);
+        const sample = tasksRef.current[0];
+        if (sample) {
+          const media = collectOutcomeMedia(sample, 'completed');
+          if (media.length > 0) {
+            setNotificationOutcomePreview({
+              outcome: 'completed',
+              taskTitle: sample.title,
+              media,
+              source: 'notification',
+            });
+            setNotificationScreenOpen(true);
+          }
+        }
+      }
+      setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+    },
+    [
+      handleSetSlotOutcome,
+      handleSetSubtaskOutcome,
+      preferences.soundEnabled,
+      preferences.soundVolume,
+    ]
+  );
+
+  const handleFailFromAlert = useCallback(
+    (alert: ReminderAlert) => {
+      if (alert.taskId !== 'preview') {
+        if (alert.subtaskId) {
+          handleSetSubtaskOutcome(
+            alert.taskId,
+            alert.dateStr,
+            alert.subtaskId,
+            'failed',
+            'notification'
+          );
+        } else {
+          handleSetSlotOutcome(
+            alert.taskId,
+            alert.dateStr,
+            alert.slotId,
+            'failed',
+            'notification'
+          );
+        }
+      } else {
+        playFailureTone(preferences.soundEnabled, preferences.soundVolume);
+        const sample = tasksRef.current[0];
+        if (sample) {
+          const media = collectOutcomeMedia(sample, 'failed');
+          if (media.length > 0) {
+            setNotificationOutcomePreview({
+              outcome: 'failed',
+              taskTitle: sample.title,
+              media,
+              source: 'notification',
+            });
+            setNotificationScreenOpen(true);
+          }
+        }
+      }
+      setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+    },
+    [
+      handleSetSlotOutcome,
+      handleSetSubtaskOutcome,
+      preferences.soundEnabled,
+      preferences.soundVolume,
+    ]
+  );
+
+  // Handle Service Worker notification click actions + URL action query params
+  useEffect(() => {
+    const processAction = (
+      action: string,
+      data: {
+        alertId?: string;
+        taskId?: string;
+        slotId?: string;
+        subtaskId?: string;
+        dateStr?: string;
+      }
+    ) => {
+      const dateStr = data.dateStr || formatDateKey(new Date());
+      if (data.taskId) {
+        setInspectedTaskId(data.taskId);
+      }
+      if (action === 'complete' && data.taskId) {
+        if (data.subtaskId) {
+          handleSetSubtaskOutcome(
+            data.taskId,
+            dateStr,
+            data.subtaskId,
+            'completed',
+            'notification'
+          );
+        } else if (data.slotId) {
+          handleSetSlotOutcome(
+            data.taskId,
+            dateStr,
+            data.slotId,
+            'completed',
+            'notification'
+          );
+        }
+      } else if (action === 'fail' && data.taskId) {
+        if (data.subtaskId) {
+          handleSetSubtaskOutcome(
+            data.taskId,
+            dateStr,
+            data.subtaskId,
+            'failed',
+            'notification'
+          );
+        } else if (data.slotId) {
+          handleSetSlotOutcome(
+            data.taskId,
+            dateStr,
+            data.slotId,
+            'failed',
+            'notification'
+          );
+        }
+      } else {
+        setNotificationScreenOpen(true);
+      }
+    };
+
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      const onSwMessage = (event: MessageEvent) => {
+        const msg = event.data;
+        if (msg?.type === 'NOTIFICATION_ACTION') {
+          processAction(msg.action || 'open', msg.data || {});
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+
+      const params = new URLSearchParams(window.location.search);
+      const notifAction = params.get('notifAction');
+      if (notifAction) {
+        processAction(notifAction, {
+          alertId: params.get('alertId') || undefined,
+          taskId: params.get('taskId') || undefined,
+          slotId: params.get('slotId') || undefined,
+          subtaskId: params.get('subtaskId') || undefined,
+          dateStr: params.get('dateStr') || undefined,
+        });
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+
+      return () => {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      };
+    }
+    return undefined;
+  }, [handleSetSlotOutcome, handleSetSubtaskOutcome]);
 
   const inspectedTask = useMemo(
-    () => tasks.find((t) => t.id === inspectedTaskId) ?? null,
+    () => tasks.find((item) => item.id === inspectedTaskId) ?? null,
     [tasks, inspectedTaskId]
   );
 
-  // Upcoming reminders for today in sidebar
   const upcomingTodayReminders = useMemo(() => {
     const todayKey = formatDateKey(new Date());
-    const items: {
-      taskId: string;
-      title: string;
-      slotId: string;
-      time: string;
-      label?: string;
-    }[] = [];
-
-    for (const task of tasks) {
-      if (!isTaskScheduledForDate(task, todayKey)) continue;
-      const record = task.logs[todayKey];
-      for (const slot of task.slots) {
-        if (!slot.reminderEnabled) continue;
-        if (record?.slots[slot.id]?.completed) continue;
-        items.push({
-          taskId: task.id,
-          title: task.title,
-          slotId: slot.id,
-          time: slot.time,
-          label: slot.label,
-        });
-      }
-    }
-
-    return items.sort((a, b) => a.time.localeCompare(b.time)).slice(0, 4);
-  }, [tasks]);
-
-  const handleToggleSlot = (taskId: string, dateKey: string, slotId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const wasDone = task.logs[dateKey]?.slots[slotId]?.completed ?? false;
-        if (!wasDone) {
-          playCompletionChime(
-            preferences.soundEnabled,
-            preferences.soundVolume
-          );
-        } else {
-          playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
-        }
-        return toggleSlotCompletion(task, dateKey, slotId);
-      })
+    return getUpcomingRemindersForDate(
+      tasks,
+      todayKey,
+      preferences.advanceReminderMinutes
     );
-  };
-
-  const handleToggleWholeTask = (taskId: string, dateKey: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const next = toggleWholeTaskCompletion(task, dateKey);
-        const nowDone = next.slots.every(
-          (s) => next.logs[dateKey]?.slots[s.id]?.completed
-        );
-        if (nowDone) {
-          playCompletionChime(
-            preferences.soundEnabled,
-            preferences.soundVolume
-          );
-        } else {
-          playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
-        }
-        return next;
-      })
-    );
-  };
+  }, [tasks, preferences.advanceReminderMinutes]);
 
   const handleUpdateTask = (updated: TaskItem) => {
     setTasks((prev) =>
@@ -228,9 +635,9 @@ export function App() {
   const handleSaveTaskForm = (saved: TaskItem) => {
     playCompletionChime(preferences.soundEnabled, preferences.soundVolume);
     setTasks((prev) => {
-      const exists = prev.some((t) => t.id === saved.id);
+      const exists = prev.some((item) => item.id === saved.id);
       if (exists) {
-        return prev.map((t) => (t.id === saved.id ? saved : t));
+        return prev.map((item) => (item.id === saved.id ? saved : item));
       }
       return [saved, ...prev];
     });
@@ -243,7 +650,7 @@ export function App() {
   const handleDeleteTask = (taskId: string) => {
     clickSound();
     setTasks((prev) => {
-      const remaining = prev.filter((t) => t.id !== taskId);
+      const remaining = prev.filter((item) => item.id !== taskId);
       if (inspectedTaskId === taskId) {
         setInspectedTaskId(remaining[0]?.id ?? null);
       }
@@ -267,27 +674,63 @@ export function App() {
 
   const handleInspectTask = (taskId: string) => {
     setInspectedTaskId(taskId);
-    // Open drawer on mobile/tablet or when not in Today 2-column inspector view
     if (activeView !== 'today' || window.innerWidth < 1280) {
       setMobileInspectorOpen(true);
     }
   };
 
-  const handleTestReminder = () => {
+  const handleTestReminder = (kind: 'exact' | 'advance' = 'exact') => {
     const sample = tasks[0];
     const slot = sample?.slots[0];
+    const mins = preferences.advanceReminderMinutes || 15;
     playReminderTone(preferences.soundEnabled, preferences.soundVolume);
     const previewAlert: ReminderAlert = {
-      id: `preview-${Date.now()}`,
+      id: `preview-${kind}-${Date.now()}`,
       taskId: sample?.id ?? 'preview',
       taskTitle: sample?.title ?? 'Sonda',
       slotId: slot?.id ?? 'preview-slot',
       slotTime: slot?.time ?? '09:00',
-      slotLabel: slot?.label || 'Morning',
+      slotLabel: slot?.label || t.today.todayLabel,
       dateStr: formatDateKey(new Date()),
       triggeredAt: new Date().toISOString(),
+      kind,
+      minutesBefore: kind === 'advance' ? mins : undefined,
     };
     setActiveAlerts((prev) => [...prev, previewAlert]);
+
+    if (preferences.notificationsEnabled) {
+      void dispatchSystemNotification({
+        title:
+          kind === 'advance'
+            ? t.notifications.systemNotificationAdvanceTitle(
+                mins,
+                previewAlert.taskTitle
+              )
+            : t.notifications.systemNotificationExactTitle(previewAlert.taskTitle),
+        body: `${formatTime12h(previewAlert.slotTime)}${
+          previewAlert.slotLabel ? ` · ${previewAlert.slotLabel}` : ''
+        }`,
+        tag: previewAlert.id,
+        actions: [
+          { action: 'complete', title: t.notifications.markDone },
+          { action: 'fail', title: t.notifications.markFailed },
+        ],
+      });
+    }
+  };
+
+  const handleRequestQuickPermission = async () => {
+    clickSound();
+    const nextState = await requestSystemNotificationPermission();
+    setPermState(nextState);
+    if (nextState === 'granted' || nextState === 'native') {
+      setPreferences((p) => ({ ...p, notificationsEnabled: true }));
+    }
+  };
+
+  const handleLanguageChange = (lang: AppLanguage) => {
+    clickSound();
+    setPreferences((p) => ({ ...p, language: lang }));
   };
 
   const handleResetDemoData = () => {
@@ -302,27 +745,51 @@ export function App() {
     label: string;
     icon: React.FC<{ className?: string }>;
   }[] = [
-    { id: 'today', label: 'Today', icon: CheckCircle2 },
-    { id: 'calendar', label: 'Calendar', icon: CalendarIcon },
-    { id: 'routines', label: 'Routines', icon: Layers },
+    { id: 'today', label: t.nav.today, icon: CheckCircle2 },
+    { id: 'calendar', label: t.nav.calendar, icon: CalendarIcon },
+    { id: 'routines', label: t.nav.routines, icon: Layers },
   ];
 
   const viewTitle =
     activeView === 'today'
-      ? `Today · ${formatDisplayDate(selectedDateKey)}`
+      ? `${t.header.todayPrefix} · ${formatDisplayDate(selectedDateKey, preferences.language)}`
       : activeView === 'calendar'
-      ? 'Calendar & Future Plans'
-      : 'Routines & Period Templates';
+      ? t.header.calendarTitle
+      : t.header.routinesTitle;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-[256px] lg:shrink-0 lg:flex-col lg:justify-between border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen">
+      <aside className="hidden lg:flex lg:w-[264px] lg:shrink-0 lg:flex-col lg:justify-between border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen overflow-y-auto">
         <div className="p-5 space-y-6">
-          <div className="px-2">
+          <div className="px-2 flex items-center justify-between gap-2">
             <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              Cadence
+              {t.appName}
             </span>
+
+            {/* Quick Language Switcher (EN / TR / KU) */}
+            <div
+              className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5"
+              role="group"
+              aria-label={t.sidebar.language}
+            >
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleLanguageChange(opt.id)}
+                  aria-pressed={preferences.language === opt.id}
+                  title={opt.nativeName}
+                  className={`px-1.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    preferences.language === opt.id
+                      ? 'bg-white dark:bg-slate-900 text-[var(--accent)] shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {opt.code}
+                </button>
+              ))}
+            </div>
           </div>
 
           <nav className="space-y-1" aria-label="Primary navigation">
@@ -349,25 +816,44 @@ export function App() {
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                clickSound();
+                setNotificationScreenOpen(true);
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <BellRing className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t.header.openNotificationScreen}</span>
+              </span>
+              {activeAlerts.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] font-mono-num font-semibold">
+                  {activeAlerts.length}
+                </span>
+              )}
+            </button>
           </nav>
 
-          {/* Upcoming Slot Reminders */}
+          {/* Upcoming Slot & Subtask Reminders */}
           <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
             <div className="px-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Today&apos;s Reminders
+                {t.sidebar.todaysReminders}
               </span>
               <Bell className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             </div>
 
             {upcomingTodayReminders.length === 0 ? (
               <p className="px-2 text-xs text-slate-500 dark:text-slate-400">
-                All active reminders completed for today.
+                {t.sidebar.allRemindersDone}
               </p>
             ) : (
               <ul className="space-y-1">
-                {upcomingTodayReminders.map((rem) => (
-                  <li key={`${rem.taskId}-${rem.slotId}`}>
+                {upcomingTodayReminders.slice(0, 5).map((rem) => (
+                  <li key={rem.id}>
                     <button
                       type="button"
                       onClick={() => {
@@ -379,7 +865,7 @@ export function App() {
                       className="w-full px-2 py-1.5 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer flex items-center justify-between gap-2"
                     >
                       <span className="text-xs text-slate-700 dark:text-slate-300 truncate">
-                        {rem.title}
+                        {rem.subtaskTitle ? `${rem.title}: ${rem.subtaskTitle}` : rem.title}
                       </span>
                       <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
                         {formatTime12h(rem.time)}
@@ -392,7 +878,7 @@ export function App() {
           </div>
         </div>
 
-        {/* Sidebar Footer: Quick Polarity, Sound & Theme Drawer Trigger */}
+        {/* Sidebar Footer: Quick Polarity, Sound & Settings Drawer Trigger */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
           <div className="flex items-center gap-1.5">
             <button
@@ -404,20 +890,20 @@ export function App() {
                   polarity: p.polarity === 'light' ? 'dark' : 'light',
                 }));
               }}
-              aria-label={`Switch to ${
-                preferences.polarity === 'light' ? 'Dark' : 'Light'
-              } Mode`}
+              aria-label={
+                preferences.polarity === 'light' ? t.sidebar.dark : t.sidebar.light
+              }
               className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
             >
               {preferences.polarity === 'light' ? (
                 <>
                   <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Dark</span>
+                  <span>{t.sidebar.dark}</span>
                 </>
               ) : (
                 <>
                   <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Light</span>
+                  <span>{t.sidebar.light}</span>
                 </>
               )}
             </button>
@@ -431,11 +917,7 @@ export function App() {
                   playSubtleClick(true, preferences.soundVolume);
                 }
               }}
-              aria-label={
-                preferences.soundEnabled
-                  ? 'Mute subtle UI sound'
-                  : 'Enable subtle UI sound'
-              }
+              aria-label={t.settings.soundTitle}
               className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {preferences.soundEnabled ? (
@@ -455,7 +937,7 @@ export function App() {
             className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Palette className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Themes & Audio</span>
+            <span>{t.nav.themesAndAudio}</span>
           </button>
         </div>
       </aside>
@@ -463,10 +945,10 @@ export function App() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 lg:h-16 px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span className="lg:hidden font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-              Cadence
+              {t.appName}
             </span>
             <span
               className="lg:hidden text-slate-300 dark:text-slate-700"
@@ -480,13 +962,64 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Mobile / Header Language Switcher */}
+            <div
+              className="lg:hidden inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5"
+              role="group"
+              aria-label={t.sidebar.language}
+            >
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleLanguageChange(opt.id)}
+                  aria-pressed={preferences.language === opt.id}
+                  className={`px-1.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    preferences.language === opt.id
+                      ? 'bg-white dark:bg-slate-900 text-[var(--accent)] shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {opt.code}
+                </button>
+              ))}
+            </div>
+
+            {permState === 'default' && (
+              <button
+                type="button"
+                onClick={() => void handleRequestQuickPermission()}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Bell className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                <span>{t.header.enableNotifications}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                clickSound();
+                setNotificationScreenOpen(true);
+              }}
+              aria-label={t.header.openNotificationScreen}
+              className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {activeAlerts.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[10px] font-mono-num font-bold flex items-center justify-center">
+                  {activeAlerts.length}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => handleOpenNewTask()}
-              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>New Task</span>
+              <span className="hidden sm:inline">{t.header.newTask}</span>
             </button>
           </div>
         </header>
@@ -501,7 +1034,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setStorageWarning(null)}
-              aria-label="Dismiss storage warning"
+              aria-label={t.notifications.storageWarningDismiss}
               className="p-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -516,11 +1049,21 @@ export function App() {
               <TodayView
                 tasks={tasks}
                 selectedDateKey={selectedDateKey}
+                language={preferences.language}
                 onSelectDateKey={setSelectedDateKey}
                 inspectedTaskId={inspectedTaskId}
                 onInspectTask={handleInspectTask}
                 onToggleSlot={handleToggleSlot}
+                onSetSlotOutcome={(id, dk, sid, st) =>
+                  handleSetSlotOutcome(id, dk, sid, st, 'app')
+                }
                 onToggleWholeTask={handleToggleWholeTask}
+                onSetWholeTaskOutcome={(id, dk, st) =>
+                  handleSetWholeTaskOutcome(id, dk, st, 'app')
+                }
+                onSetSubtaskOutcome={(id, dk, subId, st) =>
+                  handleSetSubtaskOutcome(id, dk, subId, st, 'app')
+                }
                 onOpenNewTask={handleOpenNewTask}
                 onUiClick={clickSound}
               />
@@ -530,8 +1073,23 @@ export function App() {
                 <TaskInspector
                   task={inspectedTask}
                   selectedDateKey={selectedDateKey}
+                  language={preferences.language}
                   onUpdateTask={handleUpdateTask}
                   onToggleSlot={handleToggleSlot}
+                  onSetSlotOutcome={(id, dk, sid, st) =>
+                    handleSetSlotOutcome(id, dk, sid, st, 'app')
+                  }
+                  onSetWholeTaskOutcome={(id, dk, st) =>
+                    handleSetWholeTaskOutcome(id, dk, st, 'app')
+                  }
+                  onSetSubtaskOutcome={(id, dk, subId, st) =>
+                    handleSetSubtaskOutcome(id, dk, subId, st, 'app')
+                  }
+                  onPreviewOutcomeMedia={(task, outcome) =>
+                    triggerOutcomeFeedback(task, outcome, 'app', {
+                      dateKey: selectedDateKey,
+                    })
+                  }
                   onEditTask={handleEditTask}
                   onDeleteTask={handleDeleteTask}
                   onUiClick={clickSound}
@@ -544,9 +1102,13 @@ export function App() {
             <CalendarView
               tasks={tasks}
               selectedDateKey={selectedDateKey}
+              language={preferences.language}
               onSelectDateKey={setSelectedDateKey}
               onInspectTask={handleInspectTask}
               onToggleSlot={handleToggleSlot}
+              onSetSlotOutcome={(id, dk, sid, st) =>
+                handleSetSlotOutcome(id, dk, sid, st, 'app')
+              }
               onPlanForDate={(dateKey) => handleOpenNewTask(dateKey)}
               onUiClick={clickSound}
             />
@@ -555,10 +1117,14 @@ export function App() {
           {activeView === 'routines' && (
             <RoutinesView
               tasks={tasks}
+              language={preferences.language}
               onEditTask={handleEditTask}
               onDeleteTask={handleDeleteTask}
               onInspectTask={handleInspectTask}
               onToggleWholeTask={handleToggleWholeTask}
+              onSetWholeTaskOutcome={(id, dk, st) =>
+                handleSetWholeTaskOutcome(id, dk, st, 'app')
+              }
               onOpenNewTask={() => handleOpenNewTask()}
               onUiClick={clickSound}
             />
@@ -572,17 +1138,32 @@ export function App() {
           className="fixed inset-0 z-40 flex items-end sm:items-center justify-end bg-slate-950/50 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-label={`Inspect ${inspectedTask.title}`}
+          aria-label={inspectedTask.title}
         >
           <div className="w-full sm:max-w-md h-[88vh] sm:h-full bg-white dark:bg-slate-900 sm:border-l border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-none overflow-hidden flex flex-col">
             <TaskInspector
               task={inspectedTask}
               selectedDateKey={selectedDateKey}
+              language={preferences.language}
               onUpdateTask={handleUpdateTask}
               onToggleSlot={handleToggleSlot}
-              onEditTask={(t) => {
+              onSetSlotOutcome={(id, dk, sid, st) =>
+                handleSetSlotOutcome(id, dk, sid, st, 'app')
+              }
+              onSetWholeTaskOutcome={(id, dk, st) =>
+                handleSetWholeTaskOutcome(id, dk, st, 'app')
+              }
+              onSetSubtaskOutcome={(id, dk, subId, st) =>
+                handleSetSubtaskOutcome(id, dk, subId, st, 'app')
+              }
+              onPreviewOutcomeMedia={(task, outcome) =>
+                triggerOutcomeFeedback(task, outcome, 'app', {
+                  dateKey: selectedDateKey,
+                })
+              }
+              onEditTask={(item) => {
                 setMobileInspectorOpen(false);
-                handleEditTask(t);
+                handleEditTask(item);
               }}
               onDeleteTask={handleDeleteTask}
               onCloseMobile={() => setMobileInspectorOpen(false)}
@@ -592,10 +1173,10 @@ export function App() {
         </div>
       )}
 
-      {/* Mobile Bottom Tab Navigation (h-16, total sticky height < 15% of 844px) */}
+      {/* Mobile Bottom Tab Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 items-center px-2"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center px-1"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -616,10 +1197,31 @@ export function App() {
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />
-              <span className="text-[11px] font-medium">{item.label}</span>
+              <span className="text-[11px] font-medium truncate max-w-full px-1">
+                {item.label}
+              </span>
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => {
+            clickSound();
+            setNotificationScreenOpen(true);
+          }}
+          className="relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-500 dark:text-slate-400 cursor-pointer"
+        >
+          <Bell className="w-5 h-5" aria-hidden="true" />
+          <span className="text-[11px] font-medium truncate max-w-full px-1">
+            {t.nav.alerts}
+          </span>
+          {activeAlerts.length > 0 && (
+            <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[10px] font-mono-num font-bold flex items-center justify-center">
+              {activeAlerts.length}
+            </span>
+          )}
+        </button>
 
         <button
           type="button"
@@ -630,17 +1232,20 @@ export function App() {
           className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-500 dark:text-slate-400 cursor-pointer"
         >
           <Palette className="w-5 h-5" aria-hidden="true" />
-          <span className="text-[11px] font-medium">Themes</span>
+          <span className="text-[11px] font-medium truncate max-w-full px-1">
+            {t.nav.themes}
+          </span>
         </button>
       </nav>
 
-      {/* Modals & Reminder Toasts */}
+      {/* Modals & Notification / Outcome Overlays */}
       <TaskFormModal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
         onSave={handleSaveTaskForm}
         initialTask={editingTask}
         presetDate={presetDate}
+        language={preferences.language}
         onUiClick={clickSound}
       />
 
@@ -651,24 +1256,47 @@ export function App() {
         onUpdatePreferences={setPreferences}
         onResetDemoData={handleResetDemoData}
         onTestReminder={handleTestReminder}
+        onOpenNotificationScreen={() => setNotificationScreenOpen(true)}
+      />
+
+      <NotificationScreenModal
+        isOpen={notificationScreenOpen}
+        onClose={() => setNotificationScreenOpen(false)}
+        language={preferences.language}
+        alerts={activeAlerts}
+        upcomingReminders={upcomingTodayReminders}
+        tasks={tasks}
+        outcomePreview={notificationOutcomePreview}
+        onClearOutcomePreview={() => setNotificationOutcomePreview(null)}
+        onCompleteFromAlert={handleCompleteFromAlert}
+        onFailFromAlert={handleFailFromAlert}
+        onDismissAlert={(alertId) =>
+          setActiveAlerts((prev) => prev.filter((a) => a.id !== alertId))
+        }
+        onDismissAllAlerts={() => setActiveAlerts([])}
+        onInspectTask={(taskId) => {
+          setActiveView('today');
+          handleInspectTask(taskId);
+        }}
+      />
+
+      <OutcomeMediaShowcase
+        outcomeState={inAppOutcomeModal}
+        onClose={() => setInAppOutcomeModal(null)}
+        language={preferences.language}
+        variant="modal"
       />
 
       <ReminderToastStack
         alerts={activeAlerts}
+        tasks={tasks}
+        language={preferences.language}
         onDismiss={(alertId) =>
           setActiveAlerts((prev) => prev.filter((a) => a.id !== alertId))
         }
-        onCompleteFromAlert={(alert) => {
-          if (alert.taskId !== 'preview') {
-            handleToggleSlot(alert.taskId, alert.dateStr, alert.slotId);
-          } else {
-            playCompletionChime(
-              preferences.soundEnabled,
-              preferences.soundVolume
-            );
-          }
-          setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
-        }}
+        onCompleteFromAlert={handleCompleteFromAlert}
+        onFailFromAlert={handleFailFromAlert}
+        onOpenNotificationScreen={() => setNotificationScreenOpen(true)}
       />
     </div>
   );

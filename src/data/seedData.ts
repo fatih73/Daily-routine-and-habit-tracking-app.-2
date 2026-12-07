@@ -26,6 +26,10 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
         { id: 'sonda-afternoon', time: '14:00', label: 'Afternoon', reminderEnabled: true },
         { id: 'sonda-evening', time: '20:00', label: 'Evening', reminderEnabled: true },
       ],
+      subtasks: [
+        { id: 'sonda-sub-1', title: 'Wash hands & prepare sterile kit', reminderEnabled: false },
+        { id: 'sonda-sub-2', title: 'Log comfort & volume notes', reminderEnabled: false },
+      ],
       generalNote:
         'Keep sterile supplies stocked in the top drawer. Log volume, comfort notes, or attach reference photos on each session slot.',
       attachments: [],
@@ -34,15 +38,18 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
           slots: {
             'sonda-morning': {
               completed: true,
+              status: 'completed',
               completedAt: `${yesterdayKey}T09:10:00.000Z`,
               note: 'Completed smoothly at 09:10.',
             },
             'sonda-afternoon': {
               completed: true,
+              status: 'completed',
               completedAt: `${yesterdayKey}T14:05:00.000Z`,
             },
             'sonda-evening': {
               completed: true,
+              status: 'completed',
               completedAt: `${yesterdayKey}T20:15:00.000Z`,
             },
           },
@@ -51,6 +58,7 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
           slots: {
             'sonda-morning': {
               completed: false,
+              status: 'pending',
               note: 'Prepare warm water & fresh kit before starting.',
             },
           },
@@ -70,6 +78,10 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
       dailyRepetitions: 1,
       slots: [
         { id: 'focus-slot-1', time: '10:30', label: 'Primary Block', reminderEnabled: true },
+      ],
+      subtasks: [
+        { id: 'focus-sub-1', title: 'Outline weekly deliverables', reminderTime: '10:35', reminderEnabled: true },
+        { id: 'focus-sub-2', title: 'Review priority notes', reminderEnabled: false },
       ],
       generalNote:
         'Silence notifications for 90 minutes. Outline weekly deliverables before checking email.',
@@ -118,6 +130,7 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
               slots: {
                 'strength-1': {
                   completed: true,
+                  status: 'completed',
                   completedAt: `${earlierWeekKey}T18:30:00.000Z`,
                   note: 'Upper body + 15 min shoulder mobility.',
                 },
@@ -159,6 +172,10 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
       slots: [
         { id: 'clinic-1', time: '11:15', label: 'Check-in', reminderEnabled: true },
       ],
+      subtasks: [
+        { id: 'clinic-sub-1', title: 'Pack printed Sonda log summary', reminderEnabled: false },
+        { id: 'clinic-sub-2', title: 'Bring medication list', reminderEnabled: false },
+      ],
       generalNote: 'Bring printed Sonda log summary and medication list.',
       attachments: [],
       logs: {},
@@ -189,7 +206,9 @@ export function createSeedTasks(referenceDate: Date = new Date()): TaskItem[] {
 export const DEFAULT_PREFERENCES: AppPreferences = {
   polarity: 'light',
   accent: 'indigo',
+  language: 'en',
   soundEnabled: true,
   soundVolume: 0.35,
-  notificationsEnabled: false,
+  notificationsEnabled: true,
+  advanceReminderMinutes: 15,
 };
