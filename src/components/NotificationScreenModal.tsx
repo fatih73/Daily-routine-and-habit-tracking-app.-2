@@ -17,7 +17,12 @@ import {
   ReminderAlert,
   TaskItem,
 } from '../types/planner';
-import { formatBytes, formatTime12h, UpcomingReminderItem } from '../utils/scheduler';
+import {
+  formatBytes,
+  formatTime12h,
+  gatherSlotAndTaskMedia,
+  UpcomingReminderItem,
+} from '../utils/scheduler';
 import { getTranslations } from '../i18n/translations';
 import { OutcomeMediaShowcase, OutcomeMediaState } from './OutcomeMediaPlayer';
 import {
@@ -25,10 +30,20 @@ import {
   isAudioMedia,
   isGifMedia,
   isImageMedia,
+  isLinkMedia,
   isPlayableMediaUrl,
   isVideoMedia,
   MediaLightbox,
 } from './MediaAttachments';
+import {
+  getPlatformAccentClasses,
+  SocialPlatformMark,
+} from './SocialLinkPlayer';
+import {
+  getExternalLinkUrl,
+  getPlatformDisplayName,
+  getSocialEmbedInfo,
+} from '../utils/socialLinks';
 
 interface NotificationScreenModalProps {
   isOpen: boolean;
@@ -49,29 +64,18 @@ interface NotificationScreenModalProps {
 
 function gatherAlertMedia(task: TaskItem | undefined, alert: ReminderAlert): MediaAttachment[] {
   if (!task) return [];
-  const list: MediaAttachment[] = [];
-  const seen = new Set<string>();
-
-  const pushItems = (items?: MediaAttachment[]) => {
-    if (!items) return;
-    for (const item of items) {
-      if (seen.has(item.id) || !isPlayableMediaUrl(item)) continue;
-      if (isImageMedia(item) || isVideoMedia(item) || isAudioMedia(item)) {
-        seen.add(item.id);
-        list.push(item);
-      }
-    }
-  };
-
-  if (alert.subtaskId && task.subtasks) {
-    const sub = task.subtasks.find((s) => s.id === alert.subtaskId);
-    pushItems(sub?.attachments);
-  }
-  const slotAttachments = task.logs[alert.dateStr]?.slots[alert.slotId]?.attachments;
-  pushItems(slotAttachments);
-  pushItems(task.attachments);
-
-  return list;
+  return gatherSlotAndTaskMedia(task, {
+    dateKey: alert.dateStr,
+    slotId: alert.slotId,
+    subtaskId: alert.subtaskId,
+  }).filter(
+    (item) =>
+      isPlayableMediaUrl(item) &&
+      (isImageMedia(item) ||
+        isVideoMedia(item) ||
+        isAudioMedia(item) ||
+        isLinkMedia(item))
+  );
 }
 
 export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = ({
@@ -208,10 +212,13 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                     mediaItems.find((m) => m.id === chosenId) ?? mediaItems[0];
                   const heroVisual =
                     selectedItem &&
-                    (isImageMedia(selectedItem) || isVideoMedia(selectedItem))
+                    (isImageMedia(selectedItem) ||
+                      isVideoMedia(selectedItem) ||
+                      isLinkMedia(selectedItem))
                       ? selectedItem
                       : mediaItems.find(
-                          (m) => isImageMedia(m) || isVideoMedia(m)
+                          (m) =>
+                            isImageMedia(m) || isVideoMedia(m) || isLinkMedia(m)
                         );
                   const activeAudio =
                     selectedItem && isAudioMedia(selectedItem)
@@ -258,57 +265,119 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                         </button>
                       </div>
 
-                      {/* Aesthetic Media Stage inside Notification Card */}
+                      {/* Aesthetic Media & Social Link Stage inside Notification Card */}
                       {heroVisual && (
-                        <div className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightboxState({
-                                items: mediaItems,
-                                index: Math.max(0, mediaItems.indexOf(heroVisual)),
-                              })
-                            }
-                            aria-label={`${t.media.openMedia}: ${heroVisual.name}`}
-                            className="w-full block relative cursor-pointer"
-                          >
-                            {isImageMedia(heroVisual) ? (
-                              <img
-                                src={heroVisual.dataUrl}
-                                alt={heroVisual.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full max-h-44 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                              />
-                            ) : (
-                              <div className="relative w-full h-36 bg-slate-950 flex items-center justify-center">
-                                <video
+                        isLinkMedia(heroVisual) ? (
+                          (() => {
+                            const info = getSocialEmbedInfo(
+                              getExternalLinkUrl(heroVisual)
+                            );
+                            const platformName = getPlatformDisplayName(info.platform);
+                            return (
+                              <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxState({
+                                      items: mediaItems,
+                                      index: Math.max(0, mediaItems.indexOf(heroVisual)),
+                                    })
+                                  }
+                                  className="w-full p-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    {info.thumbnailUrl ? (
+                                      <div className="relative w-14 h-10 rounded-lg overflow-hidden bg-slate-950 shrink-0">
+                                        <img
+                                          src={info.thumbnailUrl}
+                                          alt={heroVisual.name}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover"
+                                        />
+                                        <span className="absolute inset-0 bg-slate-950/35 flex items-center justify-center text-white">
+                                          <Play className="w-3.5 h-3.5 ml-0.5" aria-hidden="true" />
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span
+                                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${getPlatformAccentClasses(
+                                          info.platform
+                                        )}`}
+                                      >
+                                        <SocialPlatformMark
+                                          platform={info.platform}
+                                          className="w-4 h-4"
+                                        />
+                                      </span>
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        {heroVisual.name}
+                                      </p>
+                                      <p className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 truncate">
+                                        {platformName} · {info.hostname}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] text-xs font-medium shrink-0">
+                                    <Play className="w-3 h-3" aria-hidden="true" />
+                                    <span>{t.media.openMedia}</span>
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxState({
+                                  items: mediaItems,
+                                  index: Math.max(0, mediaItems.indexOf(heroVisual)),
+                                })
+                              }
+                              aria-label={`${t.media.openMedia}: ${heroVisual.name}`}
+                              className="w-full block relative cursor-pointer"
+                            >
+                              {isImageMedia(heroVisual) ? (
+                                <img
                                   src={heroVisual.dataUrl}
-                                  muted
-                                  playsInline
-                                  preload="metadata"
-                                  className="w-full h-full object-cover opacity-85"
+                                  alt={heroVisual.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full max-h-44 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                                 />
-                                <span className="absolute w-10 h-10 rounded-full bg-slate-900/80 border border-white/20 text-white flex items-center justify-center">
-                                  <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+                              ) : (
+                                <div className="relative w-full h-36 bg-slate-950 flex items-center justify-center">
+                                  <video
+                                    src={heroVisual.dataUrl}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full h-full object-cover opacity-85"
+                                  />
+                                  <span className="absolute w-10 h-10 rounded-full bg-slate-900/80 border border-white/20 text-white flex items-center justify-center">
+                                    <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+                                  </span>
+                                </div>
+                              )}
+
+                              <div className="pointer-events-none absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent flex items-center justify-between text-[11px] text-white">
+                                <span className="truncate font-medium">
+                                  {heroVisual.name}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 font-mono-num shrink-0">
+                                  {isVideoMedia(heroVisual)
+                                    ? t.media.videoBadge
+                                    : isGifMedia(heroVisual)
+                                    ? t.media.gifBadge
+                                    : t.media.imageBadge}
+                                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
                                 </span>
                               </div>
-                            )}
-
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent flex items-center justify-between text-[11px] text-white">
-                              <span className="truncate font-medium">
-                                {heroVisual.name}
-                              </span>
-                              <span className="inline-flex items-center gap-1.5 font-mono-num shrink-0">
-                                {isVideoMedia(heroVisual)
-                                  ? t.media.videoBadge
-                                  : isGifMedia(heroVisual)
-                                  ? t.media.gifBadge
-                                  : t.media.imageBadge}
-                                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                              </span>
-                            </div>
-                          </button>
-                        </div>
+                            </button>
+                          </div>
+                        )
                       )}
 
                       {/* Inline Acoustic Card when Audio is Attached */}
@@ -343,6 +412,9 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                           {mediaItems.map((item) => {
                             const isChosen = selectedItem?.id === item.id;
+                            const linkInfo = isLinkMedia(item)
+                              ? getSocialEmbedInfo(getExternalLinkUrl(item))
+                              : null;
                             return (
                               <button
                                 key={item.id}
@@ -361,7 +433,21 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                                     : 'border-slate-200 dark:border-slate-800 opacity-75 hover:opacity-100'
                                 }`}
                               >
-                                {isImageMedia(item) ? (
+                                {linkInfo ? (
+                                  linkInfo.thumbnailUrl ? (
+                                    <img
+                                      src={linkInfo.thumbnailUrl}
+                                      alt={item.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <SocialPlatformMark
+                                      platform={linkInfo.platform}
+                                      className="w-4 h-4 text-slate-700 dark:text-slate-200"
+                                    />
+                                  )
+                                ) : isImageMedia(item) ? (
                                   <img
                                     src={item.dataUrl}
                                     alt={item.name}

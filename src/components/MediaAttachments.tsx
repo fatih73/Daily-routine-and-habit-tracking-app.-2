@@ -4,10 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   FileAudio,
   FileText,
   Film,
   Image as ImageIcon,
+  Link2,
   Maximize2,
   Paperclip,
   Play,
@@ -22,6 +24,18 @@ import {
 import { formatBytes } from '../utils/scheduler';
 import { readFileAsDataUrl } from '../utils/storage';
 import { getTranslations } from '../i18n/translations';
+import {
+  createLinkAttachment,
+  getExternalLinkUrl,
+  getPlatformDisplayName,
+  getSocialEmbedInfo,
+  isSocialLinkAttachment,
+} from '../utils/socialLinks';
+import {
+  getPlatformAccentClasses,
+  SocialLinkPlayer,
+  SocialPlatformMark,
+} from './SocialLinkPlayer';
 
 interface MediaAttachmentsProps {
   attachments: MediaAttachment[];
@@ -38,20 +52,24 @@ interface MediaAttachmentsProps {
 export const MAX_MEDIA_FILE_MB = 20;
 export const MAX_FILE_BYTES = MAX_MEDIA_FILE_MB * 1024 * 1024; // 20 MB limit (persisted via IndexedDB)
 
+export function isLinkMedia(att: MediaAttachment): boolean {
+  return isSocialLinkAttachment(att);
+}
+
 export function isGifMedia(att: MediaAttachment): boolean {
   return att.type === 'image/gif' || att.name.toLowerCase().endsWith('.gif');
 }
 
 export function isImageMedia(att: MediaAttachment): boolean {
-  return att.type.startsWith('image/');
+  return !isLinkMedia(att) && att.type.startsWith('image/');
 }
 
 export function isVideoMedia(att: MediaAttachment): boolean {
-  return att.type.startsWith('video/');
+  return !isLinkMedia(att) && att.type.startsWith('video/');
 }
 
 export function isAudioMedia(att: MediaAttachment): boolean {
-  return att.type.startsWith('audio/');
+  return !isLinkMedia(att) && att.type.startsWith('audio/');
 }
 
 export function isPlayableMediaUrl(att: MediaAttachment): boolean {
@@ -137,7 +155,12 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
 
   if (!isOpen || !current || activeIndex === null) return null;
 
-  const badgeText = isVideoMedia(current)
+  const isLink = isLinkMedia(current);
+  const linkInfo = isLink ? getSocialEmbedInfo(getExternalLinkUrl(current)) : null;
+
+  const badgeText = isLink && linkInfo
+    ? getPlatformDisplayName(linkInfo.platform)
+    : isVideoMedia(current)
     ? t.media.videoBadge
     : isAudioMedia(current)
     ? t.media.audioBadge
@@ -180,9 +203,11 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
               <span className="text-sm font-medium text-slate-100 truncate">
                 {current.name}
               </span>
-              <span className="hidden sm:inline text-xs font-mono-num text-slate-400 shrink-0">
-                {formatBytes(current.size)}
-              </span>
+              {!isLink && (
+                <span className="hidden sm:inline text-xs font-mono-num text-slate-400 shrink-0">
+                  {formatBytes(current.size)}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -191,7 +216,18 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                   {activeIndex + 1} / {items.length}
                 </span>
               )}
-              {playable && (
+              {playable && isLink && (
+                <a
+                  href={getExternalLinkUrl(current)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${t.media.openExternalLink}: ${current.name}`}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                </a>
+              )}
+              {playable && !isLink && (
                 <a
                   href={current.dataUrl}
                   download={current.name}
@@ -214,6 +250,17 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
 
           {/* Stage */}
           <div className="relative bg-slate-950 flex items-center justify-center min-h-[240px] max-h-[75vh] p-4 sm:p-6">
+            {playable && isLink && (
+              <div className="w-full rounded-xl overflow-hidden border border-slate-800">
+                <SocialLinkPlayer
+                  attachment={current}
+                  language={language}
+                  autoPlay
+                  expanded
+                />
+              </div>
+            )}
+
             {playable && isImageMedia(current) && (
               <img
                 src={current.dataUrl}
@@ -305,9 +352,29 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [linkComposerOpen, setLinkComposerOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkTitleInput, setLinkTitleInput] = useState('');
 
   const t = getTranslations(language);
   const displayLabel = label ?? t.media.attachments;
+
+  const handleAddLinkSubmit = () => {
+    setErrorMsg(null);
+    const created = createLinkAttachment({
+      url: linkUrlInput,
+      title: linkTitleInput,
+      triggerOn: defaultTriggerOn,
+    });
+    if (!created) {
+      setErrorMsg(t.media.invalidLinkError);
+      return;
+    }
+    onAdd(created);
+    setLinkUrlInput('');
+    setLinkTitleInput('');
+    setLinkComposerOpen(false);
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
@@ -329,6 +396,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
           dataUrl,
           createdAt: new Date().toISOString(),
           triggerOn: defaultTriggerOn,
+          kind: 'file',
         };
         onAdd(newAttachment);
       } catch {
@@ -344,10 +412,15 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   const images = attachments.filter(isImageMedia);
   const videos = attachments.filter(isVideoMedia);
   const audios = attachments.filter(isAudioMedia);
+  const links = attachments.filter(isLinkMedia);
   const docs = attachments.filter(
-    (a) => !isImageMedia(a) && !isVideoMedia(a) && !isAudioMedia(a)
+    (a) =>
+      !isImageMedia(a) &&
+      !isVideoMedia(a) &&
+      !isAudioMedia(a) &&
+      !isLinkMedia(a)
   );
-  const lightboxItems = [...images, ...videos, ...audios];
+  const lightboxItems = [...images, ...videos, ...audios, ...links];
 
   const openInLightbox = (attId: string) => {
     const idx = lightboxItems.findIndex((item) => item.id === attId);
@@ -377,12 +450,12 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {displayLabel}
           {attachments.length > 0 ? ` (${attachments.length})` : ''}
         </span>
-        <div>
+        <div className="flex items-center gap-1.5 shrink-0">
           <input
             ref={inputRef}
             type="file"
@@ -394,6 +467,22 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
           />
           <button
             type="button"
+            onClick={() => {
+              setErrorMsg(null);
+              setLinkComposerOpen((prev) => !prev);
+            }}
+            aria-expanded={linkComposerOpen}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              linkComposerOpen
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{t.media.addLinkBtn}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => inputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -403,16 +492,158 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
         </div>
       </div>
 
+      {linkComposerOpen && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-[1.4fr_1fr] gap-2">
+            <input
+              type="url"
+              value={linkUrlInput}
+              onChange={(e) => {
+                setLinkUrlInput(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddLinkSubmit();
+                }
+              }}
+              placeholder={t.media.linkUrlPlaceholder}
+              aria-label={t.media.linkUrlPlaceholder}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+            />
+            <input
+              type="text"
+              value={linkTitleInput}
+              onChange={(e) => setLinkTitleInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddLinkSubmit();
+                }
+              }}
+              placeholder={t.media.linkTitlePlaceholder}
+              aria-label={t.media.linkTitlePlaceholder}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setLinkComposerOpen(false);
+                setErrorMsg(null);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {t.media.closeOutcomeModal}
+            </button>
+            <button
+              type="button"
+              onClick={handleAddLinkSubmit}
+              className="px-3 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+            >
+              {t.media.saveLinkBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
       {errorMsg && (
         <p className="text-xs text-rose-600 dark:text-rose-400" role="alert">
           {errorMsg}
         </p>
       )}
 
-      {attachments.length === 0 && !compact && (
+      {attachments.length === 0 && !compact && !linkComposerOpen && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {t.media.emptyHint}
         </p>
+      )}
+
+      {/* Social Media & External Content Links */}
+      {links.length > 0 && (
+        <div className="space-y-2">
+          {links.map((linkItem) => {
+            const url = getExternalLinkUrl(linkItem);
+            const info = getSocialEmbedInfo(url);
+            const platformName = getPlatformDisplayName(info.platform);
+            return (
+              <div
+                key={linkItem.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openInLightbox(linkItem.id)}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                  >
+                    {info.thumbnailUrl ? (
+                      <div className="relative w-12 h-9 rounded-lg overflow-hidden bg-slate-950 shrink-0">
+                        <img
+                          src={info.thumbnailUrl}
+                          alt={linkItem.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute inset-0 bg-slate-950/35 flex items-center justify-center text-white">
+                          <Play className="w-3 h-3 ml-0.5" aria-hidden="true" />
+                        </span>
+                      </div>
+                    ) : (
+                      <span
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${getPlatformAccentClasses(
+                          info.platform
+                        )}`}
+                      >
+                        <SocialPlatformMark platform={info.platform} className="w-4 h-4" />
+                      </span>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate group-hover:text-[var(--accent)]">
+                        {linkItem.name}
+                      </p>
+                      <p className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 truncate">
+                        {platformName} · {info.hostname}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openInLightbox(linkItem.id)}
+                      aria-label={`${t.media.openMedia}: ${linkItem.name}`}
+                      className="p-1.5 rounded-md text-slate-500 hover:text-[var(--accent)] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <a
+                      href={info.originalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${t.media.openExternalLink}: ${linkItem.name}`}
+                      className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(linkItem.id)}
+                      aria-label={`Remove ${linkItem.name}`}
+                      className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+                {renderTriggerSelector(linkItem)}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {/* Photos & GIFs Studio Gallery */}

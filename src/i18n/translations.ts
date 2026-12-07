@@ -132,6 +132,8 @@ export interface Translations {
     alertMuted: string;
     slotNotePlaceholder: (time: string) => string;
     slotMediaLabel: (index: number) => string;
+    slotTemplateMediaLabel: (index: number) => string;
+    slotTemplateFallbackHint: string;
     previewOutcomeMedia: string;
   };
   form: {
@@ -152,6 +154,8 @@ export interface Translations {
     repetitionsLabel: string;
     repetitionsHint: string;
     slotLabelPlaceholder: string;
+    slotMediaLabel: (index: number) => string;
+    slotMediaFallbackHint: string;
     remind: string;
     muted: string;
     advanceOverrideLabel: string;
@@ -179,6 +183,13 @@ export interface Translations {
   media: {
     attachments: string;
     attachBtn: string;
+    addLinkBtn: string;
+    linkUrlPlaceholder: string;
+    linkTitlePlaceholder: string;
+    saveLinkBtn: string;
+    invalidLinkError: string;
+    openExternalLink: string;
+    autoplayHint: string;
     emptyHint: string;
     fileTooLargeError: (name: string, maxMb: number) => string;
     readError: (name: string) => string;
@@ -190,6 +201,7 @@ export interface Translations {
     audioBadge: string;
     gifBadge: string;
     imageBadge: string;
+    linkBadge: string;
     closePreview: string;
     outcomeSuccessTitle: string;
     outcomeFailureTitle: string;
@@ -411,7 +423,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       alertActive: 'Alert',
       alertMuted: 'Muted',
       slotNotePlaceholder: (time) => `Notes for ${time} session...`,
-      slotMediaLabel: (i) => `Slot ${i} Media`,
+      slotMediaLabel: (i) => `Slot ${i} Day Media & Links`,
+      slotTemplateMediaLabel: (i) => `Slot ${i} Recurring Media & Links`,
+      slotTemplateFallbackHint: 'Plays for this time slot; falls back to general task media when empty.',
       previewOutcomeMedia: 'Play Outcome Media',
     },
     form: {
@@ -432,6 +446,8 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       repetitionsLabel: 'Daily Repetitions & Time-Based Reminders',
       repetitionsHint: 'Set how many times per day with separate reminder times',
       slotLabelPlaceholder: 'Optional label (e.g., Morning)',
+      slotMediaLabel: (i) => `Slot #${i} Media & Links`,
+      slotMediaFallbackHint: 'Plays specifically for this time slot; leave empty to use general task media.',
       remind: 'Remind',
       muted: 'Muted',
       advanceOverrideLabel: 'Advance Notification',
@@ -440,15 +456,15 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noAdvance: 'Exact time only',
       minutesBefore: (m) => `${m} min before`,
       subtasksTitle: 'Subtasks & Step Reminders',
-      subtasksHint: 'Add subtasks with optional reminder time and media (GIF, photo, audio, video)',
+      subtasksHint: 'Add subtasks with optional reminder time and media (GIF, photo, audio, video, social links)',
       subtaskTitlePlaceholder: 'Subtask title...',
       addSubtask: 'Add Subtask',
       subtaskMedia: 'Subtask Media',
       generalNotes: 'General Notes',
       generalNotesPlaceholder: 'Instructions, checklist guidelines, or context...',
-      generalMediaTitle: 'General Media & Files (Always visible)',
-      successMediaTitle: 'On Success Media (Plays when completed)',
-      failureMediaTitle: 'On Failure Media (Plays when marked failed)',
+      generalMediaTitle: 'General Media & Links (Always / Default fallback)',
+      successMediaTitle: 'On Success Media & Links (Plays when completed)',
+      failureMediaTitle: 'On Failure Media & Links (Plays when marked failed)',
       cancel: 'Cancel',
       saveChanges: 'Save Changes',
       createEntry: 'Create Entry',
@@ -459,7 +475,14 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Attachments',
       attachBtn: 'Attach Media / File',
-      emptyHint: 'Attach GIFs, photos, audio, video, or documents (up to 20 MB each).',
+      addLinkBtn: 'Add Link',
+      linkUrlPlaceholder: 'Paste YouTube, TikTok, Instagram, X link...',
+      linkTitlePlaceholder: 'Optional title...',
+      saveLinkBtn: 'Add',
+      invalidLinkError: 'Enter a valid link (e.g., https://youtube.com/... or instagram.com/...).',
+      openExternalLink: 'Open Link',
+      autoplayHint: 'Embedded playback ready. Open link externally if blocked by platform.',
+      emptyHint: 'Attach GIFs, photos, audio, video, or social media links (YouTube, TikTok, Instagram, X).',
       fileTooLargeError: (name, maxMb) => `"${name}" exceeds the ${maxMb} MB storage limit.`,
       readError: (name) => `Could not attach "${name}".`,
       triggerLabel: 'Play trigger',
@@ -470,6 +493,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       audioBadge: 'AUDIO',
       gifBadge: 'GIF',
       imageBadge: 'IMAGE',
+      linkBadge: 'LINK',
       closePreview: 'Close media preview',
       outcomeSuccessTitle: 'Completed Successfully',
       outcomeFailureTitle: 'Task Marked as Failed',
@@ -725,7 +749,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       alertActive: 'Uyarı',
       alertMuted: 'Sessiz',
       slotNotePlaceholder: (time) => `${time} oturumu için notlar...`,
-      slotMediaLabel: (i) => `Dilim ${i} Medyası`,
+      slotMediaLabel: (i) => `Dilim ${i} Günlük Medya ve Bağlantılar`,
+      slotTemplateMediaLabel: (i) => `Dilim ${i} Tekrarlayan Medya ve Bağlantılar`,
+      slotTemplateFallbackHint: 'Bu saat diliminde oynatılır; boş bırakılırsa görevin genel medyası kullanılır.',
       previewOutcomeMedia: 'Sonuç Medyasını Oynat',
     },
     form: {
@@ -746,6 +772,8 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       repetitionsLabel: 'Günlük Tekrar ve Saatli Hatırlatmalar',
       repetitionsHint: 'Günde kaç kez yapılacağını ve ayrı bildirim saatlerini belirleyin',
       slotLabelPlaceholder: 'İsteğe bağlı etiket (Örn: Sabah)',
+      slotMediaLabel: (i) => `#${i} Dilim Medya ve Bağlantıları`,
+      slotMediaFallbackHint: 'Yalnızca bu saat için oynatılır; boşsa görevin genel medya/bağlantıları oynatılır.',
       remind: 'Hatırlat',
       muted: 'Sessiz',
       advanceOverrideLabel: 'Önceden Bildirim',
@@ -754,15 +782,15 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noAdvance: 'Yalnızca tam saatinde',
       minutesBefore: (m) => `${m} dk önce`,
       subtasksTitle: 'Alt Görevler ve Adım Hatırlatmaları',
-      subtasksHint: 'İsteğe bağlı saat ve medya (GIF, fotoğraf, ses, video) ile alt görevler ekleyin',
+      subtasksHint: 'İsteğe bağlı saat ve medya (GIF, fotoğraf, ses, video, sosyal medya bağlantıları) ile alt görevler ekleyin',
       subtaskTitlePlaceholder: 'Alt görev başlığı...',
       addSubtask: 'Alt Görev Ekle',
       subtaskMedia: 'Alt Görev Medyası',
       generalNotes: 'Genel Notlar',
       generalNotesPlaceholder: 'Talimatlar, kontrol listesi notları veya bağlam...',
-      generalMediaTitle: 'Genel Medya ve Dosyalar (Her zaman görünür)',
-      successMediaTitle: 'Başarı Medyası (Görev tamamlanınca oynatılır)',
-      failureMediaTitle: 'Başarısızlık Medyası (Başarısız olunca oynatılır)',
+      generalMediaTitle: 'Genel Medya ve Bağlantılar (Her zaman / Varsayılan)',
+      successMediaTitle: 'Başarı Medyası ve Bağlantıları (Tamamlanınca oynatılır)',
+      failureMediaTitle: 'Başarısızlık Medyası ve Bağlantıları (Başarısız olunca oynatılır)',
       cancel: 'İptal',
       saveChanges: 'Değişiklikleri Kaydet',
       createEntry: 'Kaydı Oluştur',
@@ -773,7 +801,14 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Ekler',
       attachBtn: 'Medya / Dosya Ekle',
-      emptyHint: 'GIF, fotoğraf, ses, video veya belge ekleyin (her biri en fazla 20 MB).',
+      addLinkBtn: 'Bağlantı Ekle',
+      linkUrlPlaceholder: 'YouTube, TikTok, Instagram, X bağlantısı yapıştırın...',
+      linkTitlePlaceholder: 'İsteğe bağlı başlık...',
+      saveLinkBtn: 'Ekle',
+      invalidLinkError: 'Geçerli bir bağlantı girin (örn. https://youtube.com/... veya instagram.com/...).',
+      openExternalLink: 'Bağlantıyı Aç',
+      autoplayHint: 'Uygulama içi oynatıcı hazır. Platform engellerse bağlantıyı dışarıda açın.',
+      emptyHint: 'GIF, fotoğraf, ses, video veya sosyal medya bağlantıları (YouTube, TikTok, Instagram, X) ekleyin.',
       fileTooLargeError: (name, maxMb) => `"${name}" dosyası ${maxMb} MB depolama sınırını aşıyor.`,
       readError: (name) => `"${name}" eklenemedi.`,
       triggerLabel: 'Oynatma zamanı',
@@ -784,6 +819,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       audioBadge: 'SES',
       gifBadge: 'GIF',
       imageBadge: 'GÖRSEL',
+      linkBadge: 'BAĞLANTI',
       closePreview: 'Medya önizlemesini kapat',
       outcomeSuccessTitle: 'Başarıyla Tamamlandı',
       outcomeFailureTitle: 'Görev Başarısız İşaretlendi',
@@ -1039,7 +1075,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       alertActive: 'Agahdarî',
       alertMuted: 'Bêdeng',
       slotNotePlaceholder: (time) => `Nîşe bo rûniştina ${time}...`,
-      slotMediaLabel: (i) => `Medyaya Beşa ${i}`,
+      slotMediaLabel: (i) => `Medya û Lînkên Rojane yên Beşa ${i}`,
+      slotTemplateMediaLabel: (i) => `Medya û Lînkên Dubare yên Beşa ${i}`,
+      slotTemplateFallbackHint: 'Bo vê saetê tê lîstin; heke vala bimîne medyaya giştî ya erkê tê lîstin.',
       previewOutcomeMedia: 'Medyaya Encamê Bide Lîstin',
     },
     form: {
@@ -1060,6 +1098,8 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       repetitionsLabel: 'Dubareyên Rojane û Bîranînên Demî',
       repetitionsHint: 'Diyar bike ku di rojê de çend caran û kîjan saetan bîranîn were şandin',
       slotLabelPlaceholder: 'Etîketa vebijarkî (Mînak: Sibeh)',
+      slotMediaLabel: (i) => `Medya û Lînkên Beşa #${i}`,
+      slotMediaFallbackHint: 'Tenê bo vê saetê tê lîstin; heke vala bimîne medya û lînkên giştî tên lîstin.',
       remind: 'Bîr bîne',
       muted: 'Bêdeng',
       advanceOverrideLabel: 'Agahdariya Pêşwext',
@@ -1068,15 +1108,15 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       noAdvance: 'Tenê di wextê xwe de',
       minutesBefore: (m) => `${m} xulek berê`,
       subtasksTitle: 'Binerk û Bîranînên Gavan',
-      subtasksHint: 'Binerkan bi saeta bîranînê û medya (GIF, wêne, deng, vîdyo) lê zêde bike',
+      subtasksHint: 'Binerkan bi saeta bîranînê û medya (GIF, wêne, deng, vîdyo, lînkên medya civakî) lê zêde bike',
       subtaskTitlePlaceholder: 'Sernavê binerkê...',
       addSubtask: 'Binerk Lê Zêde Bike',
       subtaskMedia: 'Medyaya Binerkê',
       generalNotes: 'Nîşeyên Giştî',
       generalNotesPlaceholder: 'Rêbername, lîsteya kontrolê an naverok...',
-      generalMediaTitle: 'Medya û Pelên Giştî (Her tim xuya dibe)',
-      successMediaTitle: 'Medyaya Serkeftinê (Dema temam bibe tê lîstin)',
-      failureMediaTitle: 'Medyaya Biserneketinê (Dema bisernekeve tê lîstin)',
+      generalMediaTitle: 'Medya û Lînkên Giştî (Her tim / Standard)',
+      successMediaTitle: 'Medya û Lînkên Serkeftinê (Dema temam bibe tê lîstin)',
+      failureMediaTitle: 'Medya û Lînkên Biserneketinê (Dema bisernekeve tê lîstin)',
       cancel: 'Betal bike',
       saveChanges: 'Guhertinan Tomar Bike',
       createEntry: 'Tomar Biafirîne',
@@ -1087,7 +1127,14 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Pêvek',
       attachBtn: 'Medya / Pel Lê Zêde Bike',
-      emptyHint: 'GIF, wêne, deng, vîdyo an belgeyan lê zêde bike (her yek herî zêde 20 MB).',
+      addLinkBtn: 'Lînk Lê Zêde Bike',
+      linkUrlPlaceholder: 'Lînka YouTube, TikTok, Instagram, X pêve bike...',
+      linkTitlePlaceholder: 'Sernavê vebijarkî...',
+      saveLinkBtn: 'Lê zêde bike',
+      invalidLinkError: 'Lînkeke derbasdar binivîse (mînak: https://youtube.com/... an instagram.com/...).',
+      openExternalLink: 'Lînkê Veke',
+      autoplayHint: 'Lîstikvana nav-sepanê amade ye. Heke platform asteng bike lînkê li derve veke.',
+      emptyHint: 'GIF, wêne, deng, vîdyo an lînkên medya civakî (YouTube, TikTok, Instagram, X) lê zêde bike.',
       fileTooLargeError: (name, maxMb) => `Pelê "${name}" ji sînorê hilanînê yê ${maxMb} MB derbas dibe.`,
       readError: (name) => `"${name}" nehate lêzêdekirin.`,
       triggerLabel: 'Dema lîstinê',
@@ -1098,6 +1145,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       audioBadge: 'DENG',
       gifBadge: 'GIF',
       imageBadge: 'WÊNE',
+      linkBadge: 'LÎNK',
       closePreview: 'Pêşdîtina medyayê bigire',
       outcomeSuccessTitle: 'Bi Serkeftî Temam Bû',
       outcomeFailureTitle: 'Erk Wek Biserneket Hate Nîşankirin',

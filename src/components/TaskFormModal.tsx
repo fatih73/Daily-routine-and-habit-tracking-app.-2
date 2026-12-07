@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, Minus, Plus, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, ChevronDown, ChevronUp, Minus, Paperclip, Plus, Trash2, X } from 'lucide-react';
 import {
   AppLanguage,
   FrequencyType,
@@ -69,6 +69,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [newSubtaskTime, setNewSubtaskTime] = useState('');
   const [generalNote, setGeneralNote] = useState('');
   const [attachments, setAttachments] = useState<MediaAttachment[]>([]);
+  const [expandedSlotMedia, setExpandedSlotMedia] = useState<Record<string, boolean>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -93,6 +94,13 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       setSubtasks(initialTask.subtasks || []);
       setGeneralNote(initialTask.generalNote);
       setAttachments(initialTask.attachments || []);
+      const openSlots: Record<string, boolean> = {};
+      initialTask.slots.forEach((s) => {
+        if ((s.attachments?.length || 0) > 0) {
+          openSlots[s.id] = true;
+        }
+      });
+      setExpandedSlotMedia(openSlots);
     } else {
       setTitle('');
       setKind(presetDate ? 'task' : 'habit');
@@ -107,6 +115,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       setSubtasks([]);
       setGeneralNote('');
       setAttachments([]);
+      setExpandedSlotMedia({});
     }
   }, [isOpen, initialTask, presetDate, todayKey]);
 
@@ -500,63 +509,125 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2">
-              {slots.map((slot, index) => (
-                <div
-                  key={slot.id}
-                  className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 bg-slate-50/50 dark:bg-slate-950/30"
-                >
-                  <span className="text-xs font-mono-num text-slate-500 dark:text-slate-400 w-7 shrink-0">
-                    #{index + 1}
-                  </span>
-                  <input
-                    type="time"
-                    value={slot.time}
-                    aria-label={`Time for slot ${index + 1}`}
-                    onChange={(e) =>
-                      handleSlotChange(slot.id, { time: e.target.value })
-                    }
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
-                  />
-                  <input
-                    type="text"
-                    value={slot.label || ''}
-                    aria-label={`Label for slot ${index + 1}`}
-                    onChange={(e) =>
-                      handleSlotChange(slot.id, { label: e.target.value })
-                    }
-                    placeholder={t.form.slotLabelPlaceholder}
-                    className="flex-1 min-w-[130px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUiClick?.();
-                      handleSlotChange(slot.id, {
-                        reminderEnabled: !slot.reminderEnabled,
-                      });
-                    }}
-                    aria-pressed={slot.reminderEnabled}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      slot.reminderEnabled
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
-                    }`}
+            <div className="space-y-2.5">
+              {slots.map((slot, index) => {
+                const slotAtts = slot.attachments ?? [];
+                const isSlotMediaOpen = Boolean(expandedSlotMedia[slot.id]);
+                return (
+                  <div
+                    key={slot.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 bg-slate-50/50 dark:bg-slate-950/30 space-y-2.5"
                   >
-                    {slot.reminderEnabled ? (
-                      <>
-                        <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{t.form.remind}</span>
-                      </>
-                    ) : (
-                      <>
-                        <BellOff className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{t.form.muted}</span>
-                      </>
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                      <span className="text-xs font-mono-num text-slate-500 dark:text-slate-400 w-7 shrink-0">
+                        #{index + 1}
+                      </span>
+                      <input
+                        type="time"
+                        value={slot.time}
+                        aria-label={`Time for slot ${index + 1}`}
+                        onChange={(e) =>
+                          handleSlotChange(slot.id, { time: e.target.value })
+                        }
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+                      />
+                      <input
+                        type="text"
+                        value={slot.label || ''}
+                        aria-label={`Label for slot ${index + 1}`}
+                        onChange={(e) =>
+                          handleSlotChange(slot.id, { label: e.target.value })
+                        }
+                        placeholder={t.form.slotLabelPlaceholder}
+                        className="flex-1 min-w-[130px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUiClick?.();
+                          handleSlotChange(slot.id, {
+                            reminderEnabled: !slot.reminderEnabled,
+                          });
+                        }}
+                        aria-pressed={slot.reminderEnabled}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          slot.reminderEnabled
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {slot.reminderEnabled ? (
+                          <>
+                            <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t.form.remind}</span>
+                          </>
+                        ) : (
+                          <>
+                            <BellOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t.form.muted}</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUiClick?.();
+                          setExpandedSlotMedia((prev) => ({
+                            ...prev,
+                            [slot.id]: !prev[slot.id],
+                          }));
+                        }}
+                        aria-expanded={isSlotMediaOpen}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          isSlotMediaOpen || slotAtts.length > 0
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="font-mono-num">{slotAtts.length}</span>
+                        {isSlotMediaOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+
+                    {isSlotMediaOpen && (
+                      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {t.form.slotMediaFallbackHint}
+                        </p>
+                        <MediaAttachments
+                          attachments={slotAtts}
+                          label={t.form.slotMediaLabel(index + 1)}
+                          language={language}
+                          compact
+                          allowTriggerSelect
+                          onAdd={(att) =>
+                            handleSlotChange(slot.id, {
+                              attachments: [...slotAtts, att],
+                            })
+                          }
+                          onRemove={(attId) =>
+                            handleSlotChange(slot.id, {
+                              attachments: slotAtts.filter((a) => a.id !== attId),
+                            })
+                          }
+                          onUpdateTrigger={(attId, triggerOn) =>
+                            handleSlotChange(slot.id, {
+                              attachments: slotAtts.map((a) =>
+                                a.id === attId ? { ...a, triggerOn } : a
+                              ),
+                            })
+                          }
+                        />
+                      </div>
                     )}
-                  </button>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Per-Task Advance Notification Override */}

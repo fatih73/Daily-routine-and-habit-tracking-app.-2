@@ -16,6 +16,7 @@ import {
   MediaTriggerOutcome,
   TaskItem,
   TaskOutcomeStatus,
+  TimeSlot,
 } from '../types/planner';
 import {
   addSlotAttachment,
@@ -59,7 +60,8 @@ interface TaskInspectorProps {
   ) => void;
   onPreviewOutcomeMedia?: (
     task: TaskItem,
-    outcome: 'completed' | 'failed'
+    outcome: 'completed' | 'failed',
+    slotId?: string
   ) => void;
   onEditTask: (task: TaskItem) => void;
   onDeleteTask: (taskId: string) => void;
@@ -105,8 +107,33 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
   const dayProgress = getTaskDayProgress(task, selectedDateKey);
   const dayOutcome = getTaskDayOutcomeSummary(task, selectedDateKey);
   const quota = getPeriodQuotaProgress(task, selectedDateKey, language);
-  const hasSuccessMedia = collectOutcomeMedia(task, 'completed').length > 0;
-  const hasFailureMedia = collectOutcomeMedia(task, 'failed').length > 0;
+  const taskSuccessMedia = collectOutcomeMedia(task, 'completed');
+  const previewSuccessSlot =
+    taskSuccessMedia.length > 0
+      ? undefined
+      : task.slots.find(
+          (s) =>
+            collectOutcomeMedia(task, 'completed', {
+              dateKey: selectedDateKey,
+              slotId: s.id,
+            }).length > 0
+        );
+  const hasSuccessMedia =
+    taskSuccessMedia.length > 0 || Boolean(previewSuccessSlot);
+
+  const taskFailureMedia = collectOutcomeMedia(task, 'failed');
+  const previewFailureSlot =
+    taskFailureMedia.length > 0
+      ? undefined
+      : task.slots.find(
+          (s) =>
+            collectOutcomeMedia(task, 'failed', {
+              dateKey: selectedDateKey,
+              slotId: s.id,
+            }).length > 0
+        );
+  const hasFailureMedia =
+    taskFailureMedia.length > 0 || Boolean(previewFailureSlot);
 
   const handleGeneralNoteChange = (value: string) => {
     onUpdateTask({
@@ -210,6 +237,13 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
     onUpdateTask({
       ...task,
       subtasks: (task.subtasks || []).filter((sub) => sub.id !== subId),
+    });
+  };
+
+  const handleUpdateSlotTemplate = (slotId: string, patch: Partial<TimeSlot>) => {
+    onUpdateTask({
+      ...task,
+      slots: task.slots.map((s) => (s.id === slotId ? { ...s, ...patch } : s)),
     });
   };
 
@@ -339,14 +373,18 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
             {onPreviewOutcomeMedia && (hasSuccessMedia || hasFailureMedia) && (
               <button
                 type="button"
-                onClick={() =>
-                  onPreviewOutcomeMedia(
-                    task,
-                    dayOutcome.status === 'failed' || (!hasSuccessMedia && hasFailureMedia)
+                onClick={() => {
+                  const outcome =
+                    dayOutcome.status === 'failed' ||
+                    (!hasSuccessMedia && hasFailureMedia)
                       ? 'failed'
-                      : 'completed'
-                  )
-                }
+                      : 'completed';
+                  const slotId =
+                    outcome === 'failed'
+                      ? previewFailureSlot?.id
+                      : previewSuccessSlot?.id;
+                  onPreviewOutcomeMedia(task, outcome, slotId);
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3 h-3" aria-hidden="true" />
@@ -673,6 +711,38 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
                     placeholder={t.inspector.slotNotePlaceholder(formatTime12h(slot.time))}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)] focus:border-[var(--accent)]"
                   />
+
+                  <div className="space-y-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-950/30 p-3">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.inspector.slotTemplateFallbackHint}
+                    </p>
+                    <MediaAttachments
+                      attachments={slot.attachments ?? []}
+                      label={t.inspector.slotTemplateMediaLabel(idx + 1)}
+                      language={language}
+                      compact
+                      allowTriggerSelect
+                      onAdd={(att) =>
+                        handleUpdateSlotTemplate(slot.id, {
+                          attachments: [...(slot.attachments ?? []), att],
+                        })
+                      }
+                      onRemove={(attId) =>
+                        handleUpdateSlotTemplate(slot.id, {
+                          attachments: (slot.attachments ?? []).filter(
+                            (a) => a.id !== attId
+                          ),
+                        })
+                      }
+                      onUpdateTrigger={(attId, triggerOn) =>
+                        handleUpdateSlotTemplate(slot.id, {
+                          attachments: (slot.attachments ?? []).map((a) =>
+                            a.id === attId ? { ...a, triggerOn } : a
+                          ),
+                        })
+                      }
+                    />
+                  </div>
 
                   <MediaAttachments
                     attachments={slotAttachments}

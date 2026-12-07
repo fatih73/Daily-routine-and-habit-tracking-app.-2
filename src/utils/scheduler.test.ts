@@ -284,3 +284,102 @@ test('collectNotificationMedia resolves Start, Successful fallback, and preferre
   assert.equal(successFallback.length, 2);
   assert.equal(successFallback[0].id, 'att-ref-2');
 });
+
+test('slot-specific media and social links override general task media and fall back when empty', async () => {
+  const { createLinkAttachment, getSocialEmbedInfo } = await import('./socialLinks');
+
+  const ytGeneral = createLinkAttachment({
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    title: 'General Win Video',
+    triggerOn: 'success',
+  });
+  const ttEvening = createLinkAttachment({
+    url: 'https://www.tiktok.com/@creator/video/7123456789012345678',
+    title: 'Evening Slot Win',
+    triggerOn: 'success',
+  });
+  const igMorning = createLinkAttachment({
+    url: 'instagram.com/reel/Cx12345AbCd/',
+    triggerOn: 'always',
+  });
+  const xFail = createLinkAttachment({
+    url: 'https://x.com/user/status/1800000000000000000',
+    triggerOn: 'failure',
+  });
+
+  assert.ok(ytGeneral && ttEvening && igMorning && xFail);
+  assert.equal(ytGeneral.platform, 'youtube');
+  assert.equal(ttEvening.platform, 'tiktok');
+  assert.equal(igMorning.platform, 'instagram');
+  assert.equal(xFail.platform, 'x');
+
+  const ytEmbed = getSocialEmbedInfo(ytGeneral.dataUrl);
+  assert.equal(
+    ytEmbed.embedUrl,
+    'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0'
+  );
+  const ttEmbed = getSocialEmbedInfo(ttEvening.dataUrl);
+  assert.equal(
+    ttEmbed.embedUrl,
+    'https://www.tiktok.com/player/v1/7123456789012345678?autoplay=1&music_info=1'
+  );
+  const igEmbed = getSocialEmbedInfo(igMorning.dataUrl);
+  assert.equal(
+    igEmbed.embedUrl,
+    'https://www.instagram.com/reel/Cx12345AbCd/embed/captioned/'
+  );
+  const xEmbed = getSocialEmbedInfo(xFail.dataUrl);
+  assert.equal(
+    xEmbed.embedUrl,
+    'https://platform.twitter.com/embed/Tweet.html?id=1800000000000000000&theme=dark'
+  );
+
+  const task = makeTask({
+    attachments: [ytGeneral, xFail],
+    slots: [
+      { id: 's1', time: '09:00', label: 'Morning', reminderEnabled: true, attachments: [igMorning] },
+      { id: 's2', time: '14:00', label: 'Afternoon', reminderEnabled: true },
+      { id: 's3', time: '20:00', label: 'Evening', reminderEnabled: true, attachments: [ttEvening] },
+    ],
+  });
+
+  // Slot s3 has its own 'success' link -> plays ttEvening ONLY, not general ytGeneral
+  const s3Win = collectNotificationMedia(task, 'completed', {
+    dateKey: '2026-11-23',
+    slotId: 's3',
+  });
+  assert.deepEqual(
+    s3Win.map((m) => m.id),
+    [ttEvening.id]
+  );
+
+  // Slot s2 has NO specific link -> falls back to overall task's ytGeneral
+  const s2Win = collectNotificationMedia(task, 'completed', {
+    dateKey: '2026-11-23',
+    slotId: 's2',
+  });
+  assert.deepEqual(
+    s2Win.map((m) => m.id),
+    [ytGeneral.id]
+  );
+
+  // Slot s1 has its own 'always' link -> plays igMorning on start AND completion
+  const s1Start = collectNotificationMedia(task, 'start', {
+    dateKey: '2026-11-23',
+    slotId: 's1',
+  });
+  assert.deepEqual(
+    s1Start.map((m) => m.id),
+    [igMorning.id]
+  );
+
+  // Failure on s2 falls back to task's xFail link
+  const s2Fail = collectNotificationMedia(task, 'failed', {
+    dateKey: '2026-11-23',
+    slotId: 's2',
+  });
+  assert.deepEqual(
+    s2Fail.map((m) => m.id),
+    [xFail.id]
+  );
+});

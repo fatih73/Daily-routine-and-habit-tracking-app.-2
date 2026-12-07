@@ -24,9 +24,16 @@ import {
   isAudioMedia,
   isGifMedia,
   isImageMedia,
+  isLinkMedia,
   isPlayableMediaUrl,
   isVideoMedia,
 } from './MediaAttachments';
+import { SocialLinkPlayer, SocialPlatformMark } from './SocialLinkPlayer';
+import {
+  getExternalLinkUrl,
+  getPlatformDisplayName,
+  getSocialEmbedInfo,
+} from '../utils/socialLinks';
 
 export interface FloatingMediaState {
   mode: 'start' | 'completed' | 'failed';
@@ -123,7 +130,12 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
     ? t.media.outcomeSuccessTitle
     : t.media.outcomeFailureTitle;
 
-  const badgeText = isVideoMedia(activeItem)
+  const isLink = isLinkMedia(activeItem);
+  const linkInfo = isLink ? getSocialEmbedInfo(getExternalLinkUrl(activeItem)) : null;
+
+  const badgeText = isLink && linkInfo
+    ? getPlatformDisplayName(linkInfo.platform)
+    : isVideoMedia(activeItem)
     ? t.media.videoBadge
     : isAudioMedia(activeItem)
     ? t.media.audioBadge
@@ -255,6 +267,16 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
         {/* Media Viewport (kept mounted while minimized so audio/video keeps playing) */}
         <div className={minimized ? 'sr-only' : 'block'}>
           <div className="relative bg-slate-950">
+            {isLink && (
+              <SocialLinkPlayer
+                attachment={activeItem}
+                language={language}
+                autoPlay
+                expanded={expanded}
+                tone={isStart ? 'accent' : isSuccess ? 'success' : 'danger'}
+              />
+            )}
+
             {isImageMedia(activeItem) && (
               <div className="flex items-center justify-center bg-slate-950 min-h-[170px]">
                 <img
@@ -349,7 +371,8 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
               <span className="truncate font-medium">{activeItem.name}</span>
               <span className="font-mono-num text-slate-400 shrink-0">
-                {badgeText} · {formatBytes(activeItem.size)}
+                {badgeText}
+                {!isLink ? ` · ${formatBytes(activeItem.size)}` : ''}
                 {playableMedia.length > 1
                   ? ` · ${safeIndex + 1}/${playableMedia.length}`
                   : ''}
@@ -360,6 +383,9 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 {playableMedia.map((item, idx) => {
                   const active = idx === safeIndex;
+                  const itemLinkInfo = isLinkMedia(item)
+                    ? getSocialEmbedInfo(getExternalLinkUrl(item))
+                    : null;
                   return (
                     <button
                       key={item.id}
@@ -372,7 +398,21 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
                           : 'border-slate-200 dark:border-slate-800 opacity-75 hover:opacity-100'
                       }`}
                     >
-                      {isImageMedia(item) ? (
+                      {itemLinkInfo ? (
+                        itemLinkInfo.thumbnailUrl ? (
+                          <img
+                            src={itemLinkInfo.thumbnailUrl}
+                            alt={item.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <SocialPlatformMark
+                            platform={itemLinkInfo.platform}
+                            className="w-3.5 h-3.5 text-slate-700 dark:text-slate-200"
+                          />
+                        )
+                      ) : isImageMedia(item) ? (
                         <img
                           src={item.dataUrl}
                           alt={item.name}

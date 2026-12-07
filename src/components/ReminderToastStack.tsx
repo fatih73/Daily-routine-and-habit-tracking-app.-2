@@ -11,14 +11,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppLanguage, ReminderAlert, TaskItem } from '../types/planner';
-import { formatTime12h } from '../utils/scheduler';
+import { formatTime12h, gatherSlotAndTaskMedia } from '../utils/scheduler';
 import { getTranslations } from '../i18n/translations';
 import {
   isAudioMedia,
   isImageMedia,
+  isLinkMedia,
   isPlayableMediaUrl,
   isVideoMedia,
 } from './MediaAttachments';
+import { SocialPlatformMark } from './SocialLinkPlayer';
+import { getExternalLinkUrl, getSocialEmbedInfo } from '../utils/socialLinks';
 
 interface ReminderToastStackProps {
   alerts: ReminderAlert[];
@@ -54,18 +57,28 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
       <AnimatePresence initial={false}>
         {alerts.slice(0, 3).map((alert) => {
           const task = tasks.find((item) => item.id === alert.taskId);
-          const allTaskMedia = [
-            ...(task?.subtasks?.find((s) => s.id === alert.subtaskId)
-              ?.attachments ?? []),
-            ...(task?.logs[alert.dateStr]?.slots[alert.slotId]?.attachments ??
-              []),
-            ...(task?.attachments ?? []),
-          ].filter(isPlayableMediaUrl);
+          const allTaskMedia = task
+            ? gatherSlotAndTaskMedia(task, {
+                dateKey: alert.dateStr,
+                slotId: alert.slotId,
+                subtaskId: alert.subtaskId,
+              }).filter(isPlayableMediaUrl)
+            : [];
 
           const thumbImg = allTaskMedia.find(isImageMedia);
+          const thumbLink = allTaskMedia.find(isLinkMedia);
           const thumbVideo = allTaskMedia.find(isVideoMedia);
           const thumbAudio = allTaskMedia.find(isAudioMedia);
-          const primaryMediaId = (thumbImg ?? thumbVideo ?? thumbAudio)?.id;
+          const primaryMediaId = (
+            allTaskMedia[0] ??
+            thumbImg ??
+            thumbLink ??
+            thumbVideo ??
+            thumbAudio
+          )?.id;
+          const thumbLinkInfo = thumbLink
+            ? getSocialEmbedInfo(getExternalLinkUrl(thumbLink))
+            : null;
 
           const kindLabel =
             alert.kind === 'advance' && alert.minutesBefore
@@ -95,6 +108,27 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
+                  </button>
+                ) : thumbLink && thumbLinkInfo ? (
+                  <button
+                    type="button"
+                    onClick={() => onStartFromAlert(alert, thumbLink.id)}
+                    className="w-12 h-12 rounded-xl overflow-hidden bg-slate-900 text-white border border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label={`${t.notifications.startAction}: ${thumbLink.name}`}
+                  >
+                    {thumbLinkInfo.thumbnailUrl ? (
+                      <img
+                        src={thumbLinkInfo.thumbnailUrl}
+                        alt={thumbLink.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <SocialPlatformMark
+                        platform={thumbLinkInfo.platform}
+                        className="w-5 h-5"
+                      />
+                    )}
                   </button>
                 ) : thumbVideo ? (
                   <button

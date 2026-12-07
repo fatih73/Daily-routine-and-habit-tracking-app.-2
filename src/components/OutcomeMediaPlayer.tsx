@@ -18,9 +18,16 @@ import {
   isAudioMedia,
   isGifMedia,
   isImageMedia,
+  isLinkMedia,
   isPlayableMediaUrl,
   isVideoMedia,
 } from './MediaAttachments';
+import { SocialLinkPlayer, SocialPlatformMark } from './SocialLinkPlayer';
+import {
+  getExternalLinkUrl,
+  getPlatformDisplayName,
+  getSocialEmbedInfo,
+} from '../utils/socialLinks';
 
 export interface OutcomeMediaState {
   outcome: 'completed' | 'failed';
@@ -66,19 +73,35 @@ export const OutcomeMediaShowcase: React.FC<OutcomeMediaShowcaseProps> = ({
     ? t.media.outcomeSuccessSubtitle(outcomeState.taskTitle)
     : t.media.outcomeFailureSubtitle(outcomeState.taskTitle);
 
-  const badgeForItem = (item: MediaAttachment) =>
-    isVideoMedia(item)
+  const badgeForItem = (item: MediaAttachment) => {
+    if (isLinkMedia(item)) {
+      return getPlatformDisplayName(
+        getSocialEmbedInfo(getExternalLinkUrl(item)).platform
+      );
+    }
+    return isVideoMedia(item)
       ? t.media.videoBadge
       : isAudioMedia(item)
       ? t.media.audioBadge
       : isGifMedia(item)
       ? t.media.gifBadge
       : t.media.imageBadge;
+  };
 
   const mediaStage = (
     <div className="space-y-3">
       {/* Studio Viewport */}
       <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950">
+        {isLinkMedia(activeItem) && (
+          <SocialLinkPlayer
+            attachment={activeItem}
+            language={language}
+            autoPlay
+            expanded={variant === 'modal'}
+            tone={isSuccess ? 'success' : 'danger'}
+          />
+        )}
+
         {isImageMedia(activeItem) && (
           <div className="relative flex items-center justify-center bg-slate-950 min-h-[210px] max-h-80">
             <img
@@ -170,7 +193,8 @@ export const OutcomeMediaShowcase: React.FC<OutcomeMediaShowcaseProps> = ({
         <div className="px-3.5 py-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-[11px] text-slate-600 dark:text-slate-300">
           <span className="truncate font-medium">{activeItem.name}</span>
           <span className="font-mono-num text-slate-500 dark:text-slate-400 shrink-0">
-            {badgeForItem(activeItem)} · {formatBytes(activeItem.size)}
+            {badgeForItem(activeItem)}
+            {!isLinkMedia(activeItem) ? ` · ${formatBytes(activeItem.size)}` : ''}
             {playableMedia.length > 1
               ? ` · ${safeIndex + 1}/${playableMedia.length}`
               : ''}
@@ -183,6 +207,9 @@ export const OutcomeMediaShowcase: React.FC<OutcomeMediaShowcaseProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {playableMedia.map((item, idx) => {
             const active = idx === safeIndex;
+            const linkInfo = isLinkMedia(item)
+              ? getSocialEmbedInfo(getExternalLinkUrl(item))
+              : null;
             return (
               <button
                 key={item.id}
@@ -195,7 +222,21 @@ export const OutcomeMediaShowcase: React.FC<OutcomeMediaShowcaseProps> = ({
                 }`}
                 aria-label={item.name}
               >
-                {isImageMedia(item) ? (
+                {linkInfo ? (
+                  linkInfo.thumbnailUrl ? (
+                    <img
+                      src={linkInfo.thumbnailUrl}
+                      alt={item.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <SocialPlatformMark
+                      platform={linkInfo.platform}
+                      className="w-4 h-4 text-slate-700 dark:text-slate-200"
+                    />
+                  )
+                ) : isImageMedia(item) ? (
                   <img
                     src={item.dataUrl}
                     alt={item.name}

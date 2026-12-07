@@ -23,6 +23,13 @@ export type TaskOutcomeStatus = 'pending' | 'completed' | 'failed';
 
 export type MediaTriggerOutcome = 'always' | 'success' | 'failure';
 
+export type SocialLinkPlatform =
+  | 'youtube'
+  | 'tiktok'
+  | 'instagram'
+  | 'x'
+  | 'link';
+
 export interface MediaAttachment {
   id: string;
   name: string;
@@ -31,6 +38,9 @@ export interface MediaAttachment {
   dataUrl: string;
   createdAt: string;
   triggerOn?: MediaTriggerOutcome;
+  kind?: 'file' | 'link';
+  externalUrl?: string;
+  platform?: SocialLinkPlatform;
 }
 
 export interface SubtaskItem {
@@ -51,6 +61,7 @@ export interface TimeSlot {
   time: string; // HH:MM (24h)
   label?: string;
   reminderEnabled: boolean;
+  attachments?: MediaAttachment[];
 }
 
 export interface SlotLogEntry {

@@ -41,10 +41,16 @@ import {
   isAudioMedia,
   isGifMedia,
   isImageMedia,
+  isLinkMedia,
   isPlayableMediaUrl,
   isVideoMedia,
   MediaLightbox,
 } from './MediaAttachments';
+import {
+  getPlatformAccentClasses,
+  SocialPlatformMark,
+} from './SocialLinkPlayer';
+import { getExternalLinkUrl, getSocialEmbedInfo } from '../utils/socialLinks';
 
 interface TodayViewProps {
   tasks: TaskItem[];
@@ -151,6 +157,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
     const totalAttachments =
       (task.attachments?.length || 0) +
+      task.slots.reduce((acc, s) => acc + (s.attachments?.length || 0), 0) +
       (task.subtasks || []).reduce((acc, s) => acc + (s.attachments?.length || 0), 0) +
       Object.values(record?.slots || {}).reduce(
         (acc, s) => acc + (s.attachments?.length || 0),
@@ -166,13 +173,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
       if (!items) return;
       for (const att of items) {
         if (seenMediaIds.has(att.id) || !isPlayableMediaUrl(att)) continue;
-        if (isImageMedia(att) || isVideoMedia(att) || isAudioMedia(att)) {
+        if (
+          isImageMedia(att) ||
+          isVideoMedia(att) ||
+          isAudioMedia(att) ||
+          isLinkMedia(att)
+        ) {
           seenMediaIds.add(att.id);
           previewMedia.push(att);
         }
       }
     };
     addPreviewMedia(task.attachments);
+    task.slots.forEach((s) => addPreviewMedia(s.attachments));
     (task.subtasks ?? []).forEach((s) => addPreviewMedia(s.attachments));
     Object.values(record?.slots ?? {}).forEach((s) =>
       addPreviewMedia(s.attachments)
@@ -352,6 +365,41 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       </span>
                     )}
                   </div>
+                ) : isLinkMedia(media) ? (
+                  (() => {
+                    const linkInfo = getSocialEmbedInfo(getExternalLinkUrl(media));
+                    return (
+                      <div className="h-12 px-2.5 flex items-center gap-2 bg-slate-50 dark:bg-slate-900 max-w-[175px]">
+                        {linkInfo.thumbnailUrl ? (
+                          <div className="relative w-10 h-8 rounded-md overflow-hidden bg-slate-950 shrink-0">
+                            <img
+                              src={linkInfo.thumbnailUrl}
+                              alt={media.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute inset-0 bg-slate-950/35 flex items-center justify-center text-white">
+                              <Play className="w-2.5 h-2.5 ml-0.5" aria-hidden="true" />
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${getPlatformAccentClasses(
+                              linkInfo.platform
+                            )}`}
+                          >
+                            <SocialPlatformMark
+                              platform={linkInfo.platform}
+                              className="w-3.5 h-3.5"
+                            />
+                          </span>
+                        )}
+                        <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate">
+                          {media.name}
+                        </span>
+                      </div>
+                    );
+                  })()
                 ) : isVideoMedia(media) ? (
                   <div className="relative w-16 h-12 bg-slate-950 flex items-center justify-center">
                     <video
@@ -400,7 +448,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
             const isSlotDone = slotStatus === 'completed';
             const isSlotFailed = slotStatus === 'failed';
             const slotNote = slotLog?.note?.trim();
-            const slotAttCount = slotLog?.attachments?.length || 0;
+            const slotAttCount =
+              (slot.attachments?.length || 0) + (slotLog?.attachments?.length || 0);
 
             return (
               <div

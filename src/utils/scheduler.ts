@@ -453,48 +453,81 @@ export function removeSlotAttachment(
   };
 }
 
+function dedupeAttachments(items: MediaAttachment[]): MediaAttachment[] {
+  const seen = new Set<string>();
+  const out: MediaAttachment[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+export function gatherSpecificAttachments(
+  task: TaskItem,
+  options?: { dateKey?: string; slotId?: string; subtaskId?: string }
+): MediaAttachment[] {
+  const collected: MediaAttachment[] = [];
+
+  if (options?.subtaskId && task.subtasks) {
+    const sub = task.subtasks.find((s) => s.id === options.subtaskId);
+    if (sub?.attachments) {
+      collected.push(...sub.attachments);
+    }
+  }
+
+  if (options?.dateKey && options?.slotId) {
+    const slotEntry = task.logs[options.dateKey]?.slots[options.slotId];
+    if (slotEntry?.attachments) {
+      collected.push(...slotEntry.attachments);
+    }
+  }
+
+  if (options?.slotId) {
+    const slotTemplate = task.slots.find((s) => s.id === options.slotId);
+    if (slotTemplate?.attachments) {
+      collected.push(...slotTemplate.attachments);
+    }
+  }
+
+  return dedupeAttachments(collected);
+}
+
+export function gatherSlotAndTaskMedia(
+  task: TaskItem,
+  options?: { dateKey?: string; slotId?: string; subtaskId?: string }
+): MediaAttachment[] {
+  const specific = gatherSpecificAttachments(task, options);
+  return dedupeAttachments([...specific, ...(task.attachments ?? [])]);
+}
+
 export function collectOutcomeMedia(
   task: TaskItem,
   outcome: 'completed' | 'failed',
   options?: { dateKey?: string; slotId?: string; subtaskId?: string }
 ): MediaAttachment[] {
   const targetTrigger = outcome === 'completed' ? 'success' : 'failure';
-  const collected: MediaAttachment[] = [];
-  const seen = new Set<string>();
+  const specific = gatherSpecificAttachments(task, options);
+  const specificMatched = specific.filter(
+    (item) => item.triggerOn === targetTrigger
+  );
 
-  const pushUnique = (items?: MediaAttachment[]) => {
-    if (!items) return;
-    for (const item of items) {
-      if (seen.has(item.id)) continue;
-      if (item.triggerOn === targetTrigger) {
-        seen.add(item.id);
-        collected.push(item);
-      }
-    }
-  };
+  // Preserve subtask untriggered attachment behavior when resolving subtask outcome
+  const subtaskUntriggered =
+    options?.subtaskId && task.subtasks
+      ? (task.subtasks.find((s) => s.id === options.subtaskId)?.attachments ?? [])
+          .filter((att) => !att.triggerOn || att.triggerOn === 'always')
+      : [];
 
-  if (options?.subtaskId && task.subtasks) {
-    const sub = task.subtasks.find((s) => s.id === options.subtaskId);
-    if (sub) {
-      pushUnique(sub.attachments);
-      // If subtask has attachments without explicit trigger, treat them as outcome media when subtask resolves
-      for (const att of sub.attachments ?? []) {
-        if (!seen.has(att.id) && (!att.triggerOn || att.triggerOn === 'always')) {
-          seen.add(att.id);
-          collected.push(att);
-        }
-      }
-    }
+  if (specificMatched.length > 0 || subtaskUntriggered.length > 0) {
+    return dedupeAttachments([...specificMatched, ...subtaskUntriggered]);
   }
 
-  if (options?.dateKey && options?.slotId) {
-    const slotEntry = task.logs[options.dateKey]?.slots[options.slotId];
-    pushUnique(slotEntry?.attachments);
-  }
-
-  pushUnique(task.attachments);
-
-  return collected;
+  // Fallback to overall task outcome attachments
+  return dedupeAttachments(
+    (task.attachments ?? []).filter((item) => item.triggerOn === targetTrigger)
+  );
 }
 
 export function collectNotificationMedia(
@@ -507,55 +540,64 @@ export function collectNotificationMedia(
     preferredMediaId?: string;
   }
 ): MediaAttachment[] {
-  const allPool: MediaAttachment[] = [];
-  const poolSeen = new Set<string>();
+  const specificPool = gatherSpecificAttachments(task, options);
+  const generalPool = dedupeAttachments(task.attachments ?? []);
+  const combinedPool = dedupeAttachments([...specificPool, ...generalPool]);
 
-  const pushToPool = (items?: MediaAttachment[]) => {
-    if (!items) return;
-    for (const item of items) {
-      if (poolSeen.has(item.id)) continue;
-      poolSeen.add(item.id);
-      allPool.push(item);
-    }
-  };
-
-  if (options?.subtaskId && task.subtasks) {
-    const sub = task.subtasks.find((s) => s.id === options.subtaskId);
-    pushToPool(sub?.attachments);
-  }
-  if (options?.dateKey && options?.slotId) {
-    pushToPool(task.logs[options.dateKey]?.slots[options.slotId]?.attachments);
-  }
-  pushToPool(task.attachments);
+  const isAlways = (item: MediaAttachment) =>
+    !item.triggerOn || item.triggerOn === 'always';
 
   let resolved: MediaAttachment[] = [];
 
   if (mode === 'completed') {
-    const explicitSuccess = collectOutcomeMedia(task, 'completed', options);
-    if (explicitSuccess.length > 0) {
-      resolved = explicitSuccess;
+    const specificSuccess = specificPool.filter(
+      (item) => item.triggerOn === 'success'
+    );
+    const specificAlways = specificPool.filter(isAlways);
+    const generalSuccess = generalPool.filter(
+      (item) => item.triggerOn === 'success'
+    );
+    const generalAlways = generalPool.filter(isAlways);
+
+    if (specificSuccess.length > 0) {
+      resolved = specificSuccess;
+    } else if (specificAlways.length > 0) {
+      resolved = specificAlways;
+    } else if (generalSuccess.length > 0) {
+      resolved = generalSuccess;
+    } else if (generalAlways.length > 0) {
+      resolved = generalAlways;
     } else {
-      resolved = allPool.filter(
-        (item) => !item.triggerOn || item.triggerOn === 'always'
-      );
-      if (resolved.length === 0) {
-        resolved = allPool;
-      }
+      resolved = combinedPool.filter((item) => item.triggerOn !== 'failure');
     }
   } else if (mode === 'failed') {
     resolved = collectOutcomeMedia(task, 'failed', options);
   } else {
-    // 'start' mode: prioritize general/reference media, then fall back to any attached media
-    resolved = allPool.filter(
-      (item) => !item.triggerOn || item.triggerOn === 'always'
+    // 'start' mode: slot/subtask-specific general media first, then overall task general media
+    const specificAlways = specificPool.filter(isAlways);
+    const generalAlways = generalPool.filter(isAlways);
+    const specificNonFailure = specificPool.filter(
+      (item) => item.triggerOn !== 'failure'
     );
-    if (resolved.length === 0) {
-      resolved = allPool;
+    const generalNonFailure = generalPool.filter(
+      (item) => item.triggerOn !== 'failure'
+    );
+
+    if (specificAlways.length > 0) {
+      resolved = specificAlways;
+    } else if (specificNonFailure.length > 0) {
+      resolved = specificNonFailure;
+    } else if (generalAlways.length > 0) {
+      resolved = generalAlways;
+    } else if (generalNonFailure.length > 0) {
+      resolved = generalNonFailure;
+    } else {
+      resolved = combinedPool;
     }
   }
 
   if (options?.preferredMediaId) {
-    const preferred = allPool.find((m) => m.id === options.preferredMediaId);
+    const preferred = combinedPool.find((m) => m.id === options.preferredMediaId);
     if (preferred) {
       resolved = [
         preferred,

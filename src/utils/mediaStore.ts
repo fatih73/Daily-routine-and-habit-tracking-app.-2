@@ -72,7 +72,13 @@ export function isIndexedDbRef(dataUrl: string): boolean {
 }
 
 export function dehydrateAttachment(att: MediaAttachment): MediaAttachment {
-  if (!att.dataUrl || isIndexedDbRef(att.dataUrl) || att.dataUrl.length <= INLINE_THRESHOLD) {
+  if (
+    att.kind === 'link' ||
+    /^https?:\/\//i.test(att.dataUrl) ||
+    !att.dataUrl ||
+    isIndexedDbRef(att.dataUrl) ||
+    att.dataUrl.length <= INLINE_THRESHOLD
+  ) {
     return att;
   }
   void saveMediaBlob(att.id, att.dataUrl);
@@ -98,6 +104,10 @@ export async function hydrateAttachment(att: MediaAttachment): Promise<MediaAtta
 export function dehydrateTasksForLocalStorage(tasks: TaskItem[]): TaskItem[] {
   return tasks.map((task) => {
     const dehydratedTaskAttachments = (task.attachments || []).map(dehydrateAttachment);
+    const dehydratedSlots = (task.slots || []).map((slot) => ({
+      ...slot,
+      attachments: slot.attachments?.map(dehydrateAttachment),
+    }));
     const dehydratedSubtasks = task.subtasks?.map((sub) => ({
       ...sub,
       attachments: sub.attachments?.map(dehydrateAttachment),
@@ -120,6 +130,7 @@ export function dehydrateTasksForLocalStorage(tasks: TaskItem[]): TaskItem[] {
 
     return {
       ...task,
+      slots: dehydratedSlots,
       attachments: dehydratedTaskAttachments,
       subtasks: dehydratedSubtasks,
       logs: nextLogs,
@@ -132,6 +143,14 @@ export async function hydrateTasksMedia(tasks: TaskItem[]): Promise<TaskItem[]> 
     tasks.map(async (task) => {
       const hydratedAttachments = await Promise.all(
         (task.attachments || []).map(hydrateAttachment)
+      );
+      const hydratedSlots = await Promise.all(
+        (task.slots || []).map(async (slot) => ({
+          ...slot,
+          attachments: slot.attachments
+            ? await Promise.all(slot.attachments.map(hydrateAttachment))
+            : undefined,
+        }))
       );
       const hydratedSubtasks = task.subtasks
         ? await Promise.all(
@@ -163,6 +182,7 @@ export async function hydrateTasksMedia(tasks: TaskItem[]): Promise<TaskItem[]> 
 
       return {
         ...task,
+        slots: hydratedSlots,
         attachments: hydratedAttachments,
         subtasks: hydratedSubtasks,
         logs: hydratedLogs,

@@ -27,6 +27,7 @@ import {
   formatDateKey,
   formatDisplayDate,
   formatTime12h,
+  gatherSlotAndTaskMedia,
   getSlotStatus,
   getUpcomingRemindersForDate,
   setSlotOutcome,
@@ -81,7 +82,25 @@ import {
   FloatingMediaState,
   FloatingMediaWindow,
 } from './components/FloatingMediaWindow';
-import { isImageMedia } from './components/MediaAttachments';
+import { isImageMedia, isLinkMedia } from './components/MediaAttachments';
+import { getExternalLinkUrl, getSocialEmbedInfo } from './utils/socialLinks';
+
+function pickNotificationPreviewImage(
+  attachments: TaskItem['attachments'] | undefined
+): string | undefined {
+  if (!attachments || attachments.length === 0) return undefined;
+  const localImg = attachments.find(
+    (a) => isImageMedia(a) && a.dataUrl && !a.dataUrl.startsWith('idb://')
+  );
+  if (localImg?.dataUrl) return localImg.dataUrl;
+
+  for (const att of attachments) {
+    if (!isLinkMedia(att)) continue;
+    const thumb = getSocialEmbedInfo(getExternalLinkUrl(att)).thumbnailUrl;
+    if (thumb) return thumb;
+  }
+  return undefined;
+}
 
 export function App() {
   const [tasks, setTasks] = useState<TaskItem[]>(() => loadTasks());
@@ -281,13 +300,11 @@ export function App() {
       }
 
       if (outcome === 'completed' && preferences.notificationsEnabled) {
-        const img = media.find(
-          (m) => isImageMedia(m) && m.dataUrl && !m.dataUrl.startsWith('idb://')
-        );
+        const previewImage = pickNotificationPreviewImage(media);
         void dispatchSystemNotification({
           title: t.notifications.systemNotificationSuccessTitle(task.title),
           body: options?.subtitle || t.media.outcomeSuccessTitle,
-          image: img?.dataUrl,
+          image: previewImage,
           channelId: 'cadence_outcomes',
           tag: `outcome-${task.id}`,
         });
@@ -335,12 +352,14 @@ export function App() {
             const matchedTask = tasksRef.current.find(
               (item) => item.id === alert.taskId
             );
-            const previewImg = matchedTask?.attachments?.find(
-              (a) =>
-                isImageMedia(a) &&
-                a.dataUrl &&
-                !a.dataUrl.startsWith('idb://')
-            );
+            const alertMediaPool = matchedTask
+              ? gatherSlotAndTaskMedia(matchedTask, {
+                  dateKey: alert.dateStr,
+                  slotId: alert.slotId,
+                  subtaskId: alert.subtaskId,
+                })
+              : [];
+            const previewImage = pickNotificationPreviewImage(alertMediaPool);
             const title =
               alert.kind === 'advance' && alert.minutesBefore
                 ? t.notifications.systemNotificationAdvanceTitle(
@@ -361,7 +380,7 @@ export function App() {
               title,
               body,
               tag: alert.id,
-              image: previewImg?.dataUrl,
+              image: previewImage,
               requireInteraction: alert.kind === 'exact',
               data: {
                 alertId: alert.id,
@@ -920,6 +939,12 @@ export function App() {
     setActiveAlerts((prev) => [...prev, previewAlert]);
 
     if (preferences.notificationsEnabled) {
+      const samplePool = sample
+        ? gatherSlotAndTaskMedia(sample, {
+            dateKey: previewAlert.dateStr,
+            slotId: slot?.id,
+          })
+        : [];
       void dispatchSystemNotification({
         title:
           kind === 'advance'
@@ -932,6 +957,7 @@ export function App() {
           previewAlert.slotLabel ? ` · ${previewAlert.slotLabel}` : ''
         }`,
         tag: previewAlert.id,
+        image: pickNotificationPreviewImage(samplePool),
         actions: [
           { action: 'start', title: t.notifications.startAction },
           { action: 'complete', title: t.notifications.markDone },
@@ -1307,9 +1333,10 @@ export function App() {
                   onSetSubtaskOutcome={(id, dk, subId, st) =>
                     handleSetSubtaskOutcome(id, dk, subId, st, 'app')
                   }
-                  onPreviewOutcomeMedia={(task, outcome) =>
+                  onPreviewOutcomeMedia={(task, outcome, slotId) =>
                     triggerOutcomeFeedback(task, outcome, 'app', {
                       dateKey: selectedDateKey,
+                      slotId,
                     })
                   }
                   onEditTask={handleEditTask}
@@ -1378,9 +1405,10 @@ export function App() {
               onSetSubtaskOutcome={(id, dk, subId, st) =>
                 handleSetSubtaskOutcome(id, dk, subId, st, 'app')
               }
-              onPreviewOutcomeMedia={(task, outcome) =>
+              onPreviewOutcomeMedia={(task, outcome, slotId) =>
                 triggerOutcomeFeedback(task, outcome, 'app', {
                   dateKey: selectedDateKey,
+                  slotId,
                 })
               }
               onEditTask={(item) => {
