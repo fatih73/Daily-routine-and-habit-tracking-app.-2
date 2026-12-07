@@ -1,10 +1,10 @@
-/* Cadence Notification Service Worker Script */
+/* Îro Dîsa Notification Service Worker Script */
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || data.type !== 'SHOW_NOTIFICATION') return;
 
   const payload = data.payload || {};
-  const title = payload.title || 'Cadence Reminder';
+  const title = payload.title || 'Îro Dîsa';
   const options = {
     body: payload.body || '',
     icon: payload.icon || '/pwa-192x192.png',
@@ -27,7 +27,7 @@ self.addEventListener('notificationclick', (event) => {
   notification.close();
 
   const params = new URLSearchParams();
-  if (action === 'complete' || action === 'fail' || action === 'open') {
+  if (action === 'start' || action === 'complete' || action === 'fail' || action === 'open') {
     params.set('notifAction', action);
   }
   if (data.taskId) params.set('taskId', String(data.taskId));

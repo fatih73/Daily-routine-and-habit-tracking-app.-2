@@ -31,7 +31,7 @@ jobs:
 
       - name: Capacitor ayarla
         run: |
-          [ -f capacitor.config.json ] || npx cap init "Gunluk Rutin" com.jir.rutin --web-dir=dist
+          [ -f capacitor.config.json ] || npx cap init "Îro Dîsa" com.jir.rutin --web-dir=dist
           [ -d android ] || npx cap add android
           mkdir -p android/app/src/main/res/drawable
           cp public/pwa-192x192.png android/app/src/main/res/drawable/ic_stat_cadence.png
@@ -58,6 +58,15 @@ jobs:
               xml = xml.replace("<application", `${missing.join("\n")}\n\n    <application`);
               fs.writeFileSync(manifestPath, xml, "utf8");
               console.log("Added permissions:", missing.length);
+            }
+
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            if (fs.existsSync(stringsPath)) {
+              let stringsXml = fs.readFileSync(stringsPath, "utf8");
+              stringsXml = stringsXml
+                .replace(/<string name="app_name">.*?<\/string>/, "<string name=\"app_name\">Îro Dîsa</string>")
+                .replace(/<string name="title_activity_main">.*?<\/string>/, "<string name=\"title_activity_main\">Îro Dîsa</string>");
+              fs.writeFileSync(stringsPath, stringsXml, "utf8");
             }
           '
 

@@ -1,0 +1,416 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileAudio,
+  Film,
+  GripHorizontal,
+  Maximize2,
+  Minimize2,
+  Play,
+  X,
+} from 'lucide-react';
+import { AppLanguage, MediaAttachment } from '../types/planner';
+import { formatBytes } from '../utils/scheduler';
+import { getTranslations } from '../i18n/translations';
+import {
+  AudioWaveformVisual,
+  isAudioMedia,
+  isGifMedia,
+  isImageMedia,
+  isPlayableMediaUrl,
+  isVideoMedia,
+} from './MediaAttachments';
+
+export interface FloatingMediaState {
+  mode: 'start' | 'completed' | 'failed';
+  taskId?: string;
+  slotId?: string;
+  subtaskId?: string;
+  dateStr?: string;
+  taskTitle: string;
+  subtitle?: string;
+  media: MediaAttachment[];
+  initialMediaId?: string;
+}
+
+interface FloatingMediaWindowProps {
+  floatingState: FloatingMediaState | null;
+  language: AppLanguage;
+  onClose: () => void;
+  onMarkSuccessful?: () => void;
+}
+
+export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
+  floatingState,
+  language,
+  onClose,
+  onMarkSuccessful,
+}) => {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [minimized, setMinimized] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const playableMedia = (floatingState?.media ?? []).filter(isPlayableMediaUrl);
+
+  useEffect(() => {
+    if (!floatingState) return;
+    setMinimized(false);
+    setDragOffset({ x: 0, y: 0 });
+    const list = floatingState.media.filter(isPlayableMediaUrl);
+    if (floatingState.initialMediaId) {
+      const idx = list.findIndex((m) => m.id === floatingState.initialMediaId);
+      setActiveIndex(idx >= 0 ? idx : 0);
+    } else {
+      setActiveIndex(0);
+    }
+  }, [floatingState]);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragRef.current) return;
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      const maxLeft = -(window.innerWidth - 180);
+      const maxTop = -(window.innerHeight - 160);
+      setDragOffset({
+        x: Math.min(24, Math.max(maxLeft, dragRef.current.origX + dx)),
+        y: Math.min(24, Math.max(maxTop, dragRef.current.origY + dy)),
+      });
+    };
+
+    const onPointerUp = () => {
+      dragRef.current = null;
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, []);
+
+  if (!floatingState || playableMedia.length === 0) return null;
+
+  const safeIndex = Math.min(activeIndex, playableMedia.length - 1);
+  const activeItem = playableMedia[safeIndex];
+  const t = getTranslations(language);
+
+  const isStart = floatingState.mode === 'start';
+  const isSuccess = floatingState.mode === 'completed';
+
+  const modeLabel = isStart
+    ? t.notifications.startedFloatingTitle
+    : isSuccess
+    ? t.media.outcomeSuccessTitle
+    : t.media.outcomeFailureTitle;
+
+  const badgeText = isVideoMedia(activeItem)
+    ? t.media.videoBadge
+    : isAudioMedia(activeItem)
+    ? t.media.audioBadge
+    : isGifMedia(activeItem)
+    ? t.media.gifBadge
+    : t.media.imageBadge;
+
+  const widthClass = minimized
+    ? 'w-[min(calc(100vw-2rem),320px)]'
+    : expanded
+    ? 'w-[min(calc(100vw-2rem),560px)]'
+    : 'w-[min(calc(100vw-2rem),390px)]';
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: dragOffset.x,
+      origY: dragOffset.y,
+    };
+  };
+
+  return (
+    <AnimatePresence>
+      <motion.aside
+        key="floating-media-window"
+        initial={{ opacity: 0, y: 18, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 14, scale: 0.96 }}
+        transition={{ duration: 0.18 }}
+        style={{
+          transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
+        }}
+        aria-label={`${t.notifications.floatingWindowTitle}: ${floatingState.taskTitle}`}
+        className={`fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[60] ${widthClass} rounded-2xl border border-slate-200 dark:border-slate-700 ring-1 ring-slate-900/10 dark:ring-white/10 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden`}
+      >
+        {/* Draggable Window Title Bar */}
+        <div
+          onPointerDown={handleHeaderPointerDown}
+          title={t.notifications.dragToMove}
+          className={`px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing ${
+            isStart
+              ? 'bg-slate-50/95 dark:bg-slate-900'
+              : isSuccess
+              ? 'bg-emerald-50/80 dark:bg-emerald-950/35'
+              : 'bg-rose-50/80 dark:bg-rose-950/35'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                isStart
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
+                  : isSuccess
+                  ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              {isStart ? (
+                <Play className="w-3.5 h-3.5 ml-0.5" aria-hidden="true" />
+              ) : isSuccess ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                {modeLabel}
+                {floatingState.subtitle ? ` · ${floatingState.subtitle}` : ''}
+              </p>
+              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {floatingState.taskTitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <GripHorizontal
+              className="hidden sm:block w-3.5 h-3.5 text-slate-400 mr-1"
+              aria-hidden="true"
+            />
+            {!minimized && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                aria-label={
+                  expanded
+                    ? t.notifications.restoreWindow
+                    : t.notifications.expandWindow
+                }
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {expanded ? (
+                  <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMinimized((prev) => !prev)}
+              aria-label={
+                minimized
+                  ? t.notifications.restoreWindow
+                  : t.notifications.minimizeWindow
+              }
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {minimized ? (
+                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.media.closeOutcomeModal}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Media Viewport (kept mounted while minimized so audio/video keeps playing) */}
+        <div className={minimized ? 'sr-only' : 'block'}>
+          <div className="relative bg-slate-950">
+            {isImageMedia(activeItem) && (
+              <div className="flex items-center justify-center bg-slate-950 min-h-[170px]">
+                <img
+                  key={activeItem.id}
+                  src={activeItem.dataUrl}
+                  alt={activeItem.name}
+                  referrerPolicy="no-referrer"
+                  className={`w-full object-contain ${
+                    expanded ? 'max-h-[55vh]' : 'max-h-60'
+                  }`}
+                />
+              </div>
+            )}
+
+            {isVideoMedia(activeItem) && (
+              <video
+                key={activeItem.id}
+                src={activeItem.dataUrl}
+                controls
+                autoPlay
+                playsInline
+                className={`w-full bg-black ${
+                  expanded ? 'max-h-[55vh]' : 'max-h-64'
+                }`}
+              />
+            )}
+
+            {isAudioMedia(activeItem) && (
+              <div className="p-4 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 text-slate-100 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                      <FileAudio className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-white truncate">
+                        {activeItem.name}
+                      </p>
+                      <p className="text-[11px] font-mono-num text-slate-400">
+                        {t.media.audioBadge} · {formatBytes(activeItem.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <AudioWaveformVisual
+                    compact
+                    tone={
+                      isStart ? 'accent' : isSuccess ? 'success' : 'danger'
+                    }
+                  />
+                </div>
+                <audio
+                  key={activeItem.id}
+                  src={activeItem.dataUrl}
+                  controls
+                  autoPlay
+                  className="w-full h-9"
+                />
+              </div>
+            )}
+
+            {playableMedia.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveIndex(
+                      (safeIndex - 1 + playableMedia.length) %
+                        playableMedia.length
+                    )
+                  }
+                  aria-label={t.media.previousItem}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-900/80 border border-slate-700 text-white hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveIndex((safeIndex + 1) % playableMedia.length)
+                  }
+                  aria-label={t.media.nextItem}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-900/80 border border-slate-700 text-white hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Caption + Multi-Media Strip + Start->Successful Quick Action */}
+          <div className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+              <span className="truncate font-medium">{activeItem.name}</span>
+              <span className="font-mono-num text-slate-400 shrink-0">
+                {badgeText} · {formatBytes(activeItem.size)}
+                {playableMedia.length > 1
+                  ? ` · ${safeIndex + 1}/${playableMedia.length}`
+                  : ''}
+              </span>
+            </div>
+
+            {playableMedia.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                {playableMedia.map((item, idx) => {
+                  const active = idx === safeIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveIndex(idx)}
+                      aria-label={item.name}
+                      className={`w-11 h-9 rounded-lg overflow-hidden border shrink-0 flex items-center justify-center bg-slate-100 dark:bg-slate-950 cursor-pointer ${
+                        active
+                          ? 'border-[var(--accent)] ring-2 ring-[var(--accent-ring)]'
+                          : 'border-slate-200 dark:border-slate-800 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {isImageMedia(item) ? (
+                        <img
+                          src={item.dataUrl}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : isVideoMedia(item) ? (
+                        <Film
+                          className="w-3.5 h-3.5 text-slate-500"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <FileAudio
+                          className="w-3.5 h-3.5 text-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {isStart && onMarkSuccessful && (
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={onMarkSuccessful}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.notifications.markDone}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </motion.aside>
+    </AnimatePresence>
+  );
+};

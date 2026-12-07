@@ -497,6 +497,76 @@ export function collectOutcomeMedia(
   return collected;
 }
 
+export function collectNotificationMedia(
+  task: TaskItem,
+  mode: 'start' | 'completed' | 'failed',
+  options?: {
+    dateKey?: string;
+    slotId?: string;
+    subtaskId?: string;
+    preferredMediaId?: string;
+  }
+): MediaAttachment[] {
+  const allPool: MediaAttachment[] = [];
+  const poolSeen = new Set<string>();
+
+  const pushToPool = (items?: MediaAttachment[]) => {
+    if (!items) return;
+    for (const item of items) {
+      if (poolSeen.has(item.id)) continue;
+      poolSeen.add(item.id);
+      allPool.push(item);
+    }
+  };
+
+  if (options?.subtaskId && task.subtasks) {
+    const sub = task.subtasks.find((s) => s.id === options.subtaskId);
+    pushToPool(sub?.attachments);
+  }
+  if (options?.dateKey && options?.slotId) {
+    pushToPool(task.logs[options.dateKey]?.slots[options.slotId]?.attachments);
+  }
+  pushToPool(task.attachments);
+
+  let resolved: MediaAttachment[] = [];
+
+  if (mode === 'completed') {
+    const explicitSuccess = collectOutcomeMedia(task, 'completed', options);
+    if (explicitSuccess.length > 0) {
+      resolved = explicitSuccess;
+    } else {
+      resolved = allPool.filter(
+        (item) => !item.triggerOn || item.triggerOn === 'always'
+      );
+      if (resolved.length === 0) {
+        resolved = allPool;
+      }
+    }
+  } else if (mode === 'failed') {
+    resolved = collectOutcomeMedia(task, 'failed', options);
+  } else {
+    // 'start' mode: prioritize general/reference media, then fall back to any attached media
+    resolved = allPool.filter(
+      (item) => !item.triggerOn || item.triggerOn === 'always'
+    );
+    if (resolved.length === 0) {
+      resolved = allPool;
+    }
+  }
+
+  if (options?.preferredMediaId) {
+    const preferred = allPool.find((m) => m.id === options.preferredMediaId);
+    if (preferred) {
+      resolved = [
+        preferred,
+        ...resolved.filter((m) => m.id !== preferred.id),
+      ];
+    }
+  }
+
+  return resolved;
+}
+
 export function normalizeSlotsForCount(
   existingSlots: TimeSlot[],
   count: number

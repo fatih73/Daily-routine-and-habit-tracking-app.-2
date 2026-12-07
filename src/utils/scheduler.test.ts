@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  collectNotificationMedia,
   collectOutcomeMedia,
   findDueReminders,
   formatDisplayDate,
@@ -244,4 +245,42 @@ test('normalizeSlotsForCount and addDays behave cleanly', () => {
   assert.equal(slots.length, 3);
   assert.equal(slots[0].id, 'a');
   assert.equal(addDays('2026-11-23', 2), '2026-11-25');
+});
+
+test('collectNotificationMedia resolves Start, Successful fallback, and preferred selection', () => {
+  const task = makeTask({
+    attachments: [
+      {
+        id: 'att-ref-1',
+        name: 'guide.mp4',
+        type: 'video/mp4',
+        size: 1024,
+        dataUrl: 'data:video/mp4;base64,AAA',
+        createdAt: '2026-11-23T08:00:00Z',
+        triggerOn: 'always',
+      },
+      {
+        id: 'att-ref-2',
+        name: 'calm.mp3',
+        type: 'audio/mpeg',
+        size: 512,
+        dataUrl: 'data:audio/mpeg;base64,BBB',
+        createdAt: '2026-11-23T08:00:00Z',
+        triggerOn: 'always',
+      },
+    ],
+  });
+
+  const startMedia = collectNotificationMedia(task, 'start', {
+    preferredMediaId: 'att-ref-2',
+  });
+  assert.equal(startMedia.length, 2);
+  assert.equal(startMedia[0].id, 'att-ref-2');
+
+  // Falls back to attached always media when no explicit 'success' trigger exists
+  const successFallback = collectNotificationMedia(task, 'completed', {
+    preferredMediaId: 'att-ref-2',
+  });
+  assert.equal(successFallback.length, 2);
+  assert.equal(successFallback[0].id, 'att-ref-2');
 });

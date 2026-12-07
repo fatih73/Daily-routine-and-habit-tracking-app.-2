@@ -22,7 +22,7 @@ import {
   TaskOutcomeStatus,
 } from './types/planner';
 import {
-  collectOutcomeMedia,
+  collectNotificationMedia,
   findDueReminders,
   formatDateKey,
   formatDisplayDate,
@@ -77,6 +77,10 @@ import {
   OutcomeMediaShowcase,
   OutcomeMediaState,
 } from './components/OutcomeMediaPlayer';
+import {
+  FloatingMediaState,
+  FloatingMediaWindow,
+} from './components/FloatingMediaWindow';
 import { isImageMedia } from './components/MediaAttachments';
 
 export function App() {
@@ -105,6 +109,8 @@ export function App() {
     useState<OutcomeMediaState | null>(null);
   const [notificationOutcomePreview, setNotificationOutcomePreview] =
     useState<OutcomeMediaState | null>(null);
+  const [floatingMedia, setFloatingMedia] =
+    useState<FloatingMediaState | null>(null);
   const [permState, setPermState] = useState<SystemNotificationState>(() =>
     getSystemNotificationState()
   );
@@ -153,6 +159,7 @@ export function App() {
       channelRemindersDesc: t.notifications.channelRemindersDesc,
       channelOutcomesName: t.notifications.channelOutcomesName,
       channelOutcomesDesc: t.notifications.channelOutcomesDesc,
+      startLabel: t.notifications.startAction,
       markDone: t.notifications.markDone,
       markFailed: t.notifications.markFailed,
     });
@@ -227,6 +234,7 @@ export function App() {
         slotId?: string;
         subtaskId?: string;
         subtitle?: string;
+        preferredMediaId?: string;
       }
     ) => {
       if (outcome === 'completed') {
@@ -235,20 +243,40 @@ export function App() {
         playFailureTone(preferences.soundEnabled, preferences.soundVolume);
       }
 
-      const media = collectOutcomeMedia(task, outcome, options);
+      const media = collectNotificationMedia(task, outcome, options);
       if (media.length > 0) {
-        const nextState: OutcomeMediaState = {
-          outcome,
-          taskTitle: task.title,
-          subtitle: options?.subtitle,
-          media,
-          source,
-        };
         if (source === 'notification') {
-          setNotificationOutcomePreview(nextState);
-          setNotificationScreenOpen(true);
+          if (outcome === 'completed') {
+            setNotificationScreenOpen(false);
+            setFloatingMedia({
+              mode: 'completed',
+              taskId: task.id,
+              slotId: options?.slotId,
+              subtaskId: options?.subtaskId,
+              dateStr: options?.dateKey,
+              taskTitle: task.title,
+              subtitle: options?.subtitle,
+              media,
+              initialMediaId: options?.preferredMediaId,
+            });
+          } else {
+            setNotificationOutcomePreview({
+              outcome,
+              taskTitle: task.title,
+              subtitle: options?.subtitle,
+              media,
+              source,
+            });
+            setNotificationScreenOpen(true);
+          }
         } else {
-          setInAppOutcomeModal(nextState);
+          setInAppOutcomeModal({
+            outcome,
+            taskTitle: task.title,
+            subtitle: options?.subtitle,
+            media,
+            source,
+          });
         }
       }
 
@@ -260,6 +288,7 @@ export function App() {
           title: t.notifications.systemNotificationSuccessTitle(task.title),
           body: options?.subtitle || t.media.outcomeSuccessTitle,
           image: img?.dataUrl,
+          channelId: 'cadence_outcomes',
           tag: `outcome-${task.id}`,
         });
       }
@@ -342,6 +371,7 @@ export function App() {
                 dateStr: alert.dateStr,
               },
               actions: [
+                { action: 'start', title: t.notifications.startAction },
                 { action: 'complete', title: t.notifications.markDone },
                 { action: 'fail', title: t.notifications.markFailed },
               ],
@@ -369,7 +399,8 @@ export function App() {
       dateKey: string,
       slotId: string,
       status: TaskOutcomeStatus,
-      source: 'app' | 'notification' = 'app'
+      source: 'app' | 'notification' = 'app',
+      preferredMediaId?: string
     ) => {
       const targetTask = tasksRef.current.find((item) => item.id === taskId);
       setTasks((prev) =>
@@ -384,6 +415,7 @@ export function App() {
         triggerOutcomeFeedback(targetTask, status, source, {
           dateKey,
           slotId,
+          preferredMediaId,
           subtitle: slot
             ? `${formatTime12h(slot.time)}${slot.label ? ` · ${slot.label}` : ''}`
             : undefined,
@@ -479,7 +511,8 @@ export function App() {
       dateKey: string,
       subtaskId: string,
       status: TaskOutcomeStatus,
-      source: 'app' | 'notification' = 'app'
+      source: 'app' | 'notification' = 'app',
+      preferredMediaId?: string
     ) => {
       const targetTask = tasksRef.current.find((item) => item.id === taskId);
       setTasks((prev) =>
@@ -494,6 +527,7 @@ export function App() {
         triggerOutcomeFeedback(targetTask, status, source, {
           dateKey,
           subtaskId,
+          preferredMediaId,
           subtitle: sub?.title,
         });
       } else {
@@ -503,8 +537,56 @@ export function App() {
     [clickSound, triggerOutcomeFeedback]
   );
 
+  const handleStartFromAlert = useCallback(
+    (alert: ReminderAlert, preferredMediaId?: string) => {
+      clickSound();
+      const matchedTask =
+        alert.taskId !== 'preview'
+          ? tasksRef.current.find((item) => item.id === alert.taskId)
+          : tasksRef.current.find(
+              (item) =>
+                collectNotificationMedia(item, 'start', {
+                  dateKey: alert.dateStr,
+                }).length > 0
+            ) ?? tasksRef.current[0];
+
+      if (matchedTask) {
+        setInspectedTaskId(matchedTask.id);
+        const media = collectNotificationMedia(matchedTask, 'start', {
+          dateKey: alert.dateStr,
+          slotId: alert.slotId,
+          subtaskId: alert.subtaskId,
+          preferredMediaId,
+        });
+
+        if (media.length > 0) {
+          setNotificationScreenOpen(false);
+          setFloatingMedia({
+            mode: 'start',
+            taskId: matchedTask.id,
+            slotId: alert.slotId,
+            subtaskId: alert.subtaskId,
+            dateStr: alert.dateStr,
+            taskTitle: matchedTask.title,
+            subtitle: `${formatTime12h(alert.slotTime)}${
+              alert.subtaskTitle
+                ? ` · ${alert.subtaskTitle}`
+                : alert.slotLabel
+                ? ` · ${alert.slotLabel}`
+                : ''
+            }`,
+            media,
+            initialMediaId: preferredMediaId,
+          });
+        }
+      }
+      setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+    },
+    [clickSound]
+  );
+
   const handleCompleteFromAlert = useCallback(
-    (alert: ReminderAlert) => {
+    (alert: ReminderAlert, preferredMediaId?: string) => {
       if (alert.taskId !== 'preview') {
         if (alert.subtaskId) {
           handleSetSubtaskOutcome(
@@ -512,7 +594,8 @@ export function App() {
             alert.dateStr,
             alert.subtaskId,
             'completed',
-            'notification'
+            'notification',
+            preferredMediaId
           );
         } else {
           handleSetSlotOutcome(
@@ -520,22 +603,31 @@ export function App() {
             alert.dateStr,
             alert.slotId,
             'completed',
-            'notification'
+            'notification',
+            preferredMediaId
           );
         }
       } else {
         playCompletionChime(preferences.soundEnabled, preferences.soundVolume);
         const sample = tasksRef.current[0];
         if (sample) {
-          const media = collectOutcomeMedia(sample, 'completed');
+          const media = collectNotificationMedia(sample, 'completed', {
+            preferredMediaId,
+          });
           if (media.length > 0) {
-            setNotificationOutcomePreview({
-              outcome: 'completed',
+            setNotificationScreenOpen(false);
+            setFloatingMedia({
+              mode: 'completed',
+              taskId: sample.id,
+              slotId: alert.slotId,
+              dateStr: alert.dateStr,
               taskTitle: sample.title,
+              subtitle: `${formatTime12h(alert.slotTime)}${
+                alert.slotLabel ? ` · ${alert.slotLabel}` : ''
+              }`,
               media,
-              source: 'notification',
+              initialMediaId: preferredMediaId,
             });
-            setNotificationScreenOpen(true);
           }
         }
       }
@@ -573,7 +665,7 @@ export function App() {
         playFailureTone(preferences.soundEnabled, preferences.soundVolume);
         const sample = tasksRef.current[0];
         if (sample) {
-          const media = collectOutcomeMedia(sample, 'failed');
+          const media = collectNotificationMedia(sample, 'failed');
           if (media.length > 0) {
             setNotificationOutcomePreview({
               outcome: 'failed',
@@ -614,7 +706,24 @@ export function App() {
       if (data.taskId) {
         setInspectedTaskId(data.taskId);
       }
-      if (action === 'complete' && data.taskId) {
+      if (action === 'start' && data.taskId) {
+        const matched = tasksRef.current.find((item) => item.id === data.taskId);
+        const slot = matched?.slots.find((s) => s.id === data.slotId);
+        const sub = matched?.subtasks?.find((s) => s.id === data.subtaskId);
+        handleStartFromAlert({
+          id: data.alertId || `start-${Date.now()}`,
+          taskId: data.taskId,
+          taskTitle: matched?.title || '',
+          slotId: data.slotId || matched?.slots[0]?.id || '',
+          slotTime: sub?.reminderTime || slot?.time || '09:00',
+          slotLabel: sub?.title || slot?.label,
+          subtaskId: data.subtaskId,
+          subtaskTitle: sub?.title,
+          dateStr,
+          triggeredAt: new Date().toISOString(),
+          kind: 'exact',
+        });
+      } else if (action === 'complete' && data.taskId) {
         if (data.subtaskId) {
           handleSetSubtaskOutcome(
             data.taskId,
@@ -722,7 +831,7 @@ export function App() {
     return () => {
       unsubNative();
     };
-  }, [handleSetSlotOutcome, handleSetSubtaskOutcome]);
+  }, [handleSetSlotOutcome, handleSetSubtaskOutcome, handleStartFromAlert]);
 
   const inspectedTask = useMemo(
     () => tasks.find((item) => item.id === inspectedTaskId) ?? null,
@@ -824,6 +933,7 @@ export function App() {
         }`,
         tag: previewAlert.id,
         actions: [
+          { action: 'start', title: t.notifications.startAction },
           { action: 'complete', title: t.notifications.markDone },
           { action: 'fail', title: t.notifications.markFailed },
         ],
@@ -1384,6 +1494,7 @@ export function App() {
         tasks={tasks}
         outcomePreview={notificationOutcomePreview}
         onClearOutcomePreview={() => setNotificationOutcomePreview(null)}
+        onStartFromAlert={handleStartFromAlert}
         onCompleteFromAlert={handleCompleteFromAlert}
         onFailFromAlert={handleFailFromAlert}
         onDismissAlert={(alertId) =>
@@ -1403,6 +1514,46 @@ export function App() {
         variant="modal"
       />
 
+      <FloatingMediaWindow
+        floatingState={floatingMedia}
+        language={preferences.language}
+        onClose={() => setFloatingMedia(null)}
+        onMarkSuccessful={
+          floatingMedia?.mode === 'start' && floatingMedia.taskId
+            ? () => {
+                const dateStr =
+                  floatingMedia.dateStr || formatDateKey(new Date());
+                if (floatingMedia.subtaskId) {
+                  handleSetSubtaskOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    floatingMedia.subtaskId,
+                    'completed',
+                    'notification',
+                    floatingMedia.initialMediaId
+                  );
+                } else if (floatingMedia.slotId) {
+                  handleSetSlotOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    floatingMedia.slotId,
+                    'completed',
+                    'notification',
+                    floatingMedia.initialMediaId
+                  );
+                } else {
+                  handleSetWholeTaskOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    'completed',
+                    'notification'
+                  );
+                }
+              }
+            : undefined
+        }
+      />
+
       <ReminderToastStack
         alerts={activeAlerts}
         tasks={tasks}
@@ -1410,6 +1561,7 @@ export function App() {
         onDismiss={(alertId) =>
           setActiveAlerts((prev) => prev.filter((a) => a.id !== alertId))
         }
+        onStartFromAlert={handleStartFromAlert}
         onCompleteFromAlert={handleCompleteFromAlert}
         onFailFromAlert={handleFailFromAlert}
         onOpenNotificationScreen={() => setNotificationScreenOpen(true)}

@@ -46,6 +46,7 @@ export interface NativeInitLabels {
   channelRemindersDesc: string;
   channelOutcomesName: string;
   channelOutcomesDesc: string;
+  startLabel: string;
   markDone: string;
   markFailed: string;
 }
@@ -130,6 +131,10 @@ export async function initNativeNotifications(
         {
           id: 'REMINDER_ACTIONS',
           actions: [
+            {
+              id: 'start',
+              title: labels.startLabel,
+            },
             {
               id: 'complete',
               title: labels.markDone,

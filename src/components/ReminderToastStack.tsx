@@ -6,6 +6,7 @@ import {
   FileAudio,
   Film,
   Maximize2,
+  Play,
   X,
   XCircle,
 } from 'lucide-react';
@@ -24,7 +25,8 @@ interface ReminderToastStackProps {
   tasks: TaskItem[];
   language: AppLanguage;
   onDismiss: (alertId: string) => void;
-  onCompleteFromAlert: (alert: ReminderAlert) => void;
+  onStartFromAlert: (alert: ReminderAlert, preferredMediaId?: string) => void;
+  onCompleteFromAlert: (alert: ReminderAlert, preferredMediaId?: string) => void;
   onFailFromAlert: (alert: ReminderAlert) => void;
   onOpenNotificationScreen: () => void;
 }
@@ -34,6 +36,7 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
   tasks,
   language,
   onDismiss,
+  onStartFromAlert,
   onCompleteFromAlert,
   onFailFromAlert,
   onOpenNotificationScreen,
@@ -52,14 +55,17 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
         {alerts.slice(0, 3).map((alert) => {
           const task = tasks.find((item) => item.id === alert.taskId);
           const allTaskMedia = [
-            ...(task?.attachments ?? []),
             ...(task?.subtasks?.find((s) => s.id === alert.subtaskId)
               ?.attachments ?? []),
+            ...(task?.logs[alert.dateStr]?.slots[alert.slotId]?.attachments ??
+              []),
+            ...(task?.attachments ?? []),
           ].filter(isPlayableMediaUrl);
 
           const thumbImg = allTaskMedia.find(isImageMedia);
           const thumbVideo = allTaskMedia.find(isVideoMedia);
           const thumbAudio = allTaskMedia.find(isAudioMedia);
+          const primaryMediaId = (thumbImg ?? thumbVideo ?? thumbAudio)?.id;
 
           const kindLabel =
             alert.kind === 'advance' && alert.minutesBefore
@@ -79,9 +85,9 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
                 {thumbImg ? (
                   <button
                     type="button"
-                    onClick={onOpenNotificationScreen}
+                    onClick={() => onStartFromAlert(alert, thumbImg.id)}
                     className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
-                    aria-label={t.header.openNotificationScreen}
+                    aria-label={`${t.notifications.startAction}: ${thumbImg.name}`}
                   >
                     <img
                       src={thumbImg.dataUrl}
@@ -93,18 +99,18 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
                 ) : thumbVideo ? (
                   <button
                     type="button"
-                    onClick={onOpenNotificationScreen}
+                    onClick={() => onStartFromAlert(alert, thumbVideo.id)}
                     className="w-12 h-12 rounded-xl bg-slate-950 text-white border border-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
-                    aria-label={t.header.openNotificationScreen}
+                    aria-label={`${t.notifications.startAction}: ${thumbVideo.name}`}
                   >
                     <Film className="w-5 h-5" aria-hidden="true" />
                   </button>
                 ) : thumbAudio ? (
                   <button
                     type="button"
-                    onClick={onOpenNotificationScreen}
+                    onClick={() => onStartFromAlert(alert, thumbAudio.id)}
                     className="w-12 h-12 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)] flex items-center justify-center shrink-0 cursor-pointer"
-                    aria-label={t.header.openNotificationScreen}
+                    aria-label={`${t.notifications.startAction}: ${thumbAudio.name}`}
                   >
                     <FileAudio className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -129,7 +135,15 @@ export const ReminderToastStack: React.FC<ReminderToastStackProps> = ({
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onCompleteFromAlert(alert)}
+                      onClick={() => onStartFromAlert(alert, primaryMediaId)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                    >
+                      <Play className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
+                      <span>{t.notifications.startAction}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onCompleteFromAlert(alert, primaryMediaId)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium hover:bg-[var(--accent-hover)] cursor-pointer whitespace-nowrap"
                     >
                       <Check className="w-3 h-3" aria-hidden="true" />

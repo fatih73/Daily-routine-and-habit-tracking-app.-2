@@ -255,12 +255,20 @@ export interface Translations {
     exactTag: string;
     subtaskTag: string;
     markDone: string;
+    startAction: string;
     markFailed: string;
     dismiss: string;
     dismissAll: string;
     openTask: string;
     outcomeMediaHeading: string;
     clearOutcomePreview: string;
+    startedFloatingTitle: string;
+    floatingWindowTitle: string;
+    minimizeWindow: string;
+    expandWindow: string;
+    restoreWindow: string;
+    dragToMove: string;
+    selectedForNotification: string;
     systemNotificationSuccessTitle: (taskTitle: string) => string;
     systemNotificationAdvanceTitle: (minutes: number, taskTitle: string) => string;
     systemNotificationExactTitle: (taskTitle: string) => string;
@@ -292,7 +300,7 @@ export interface Translations {
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = {
   en: {
-    appName: 'Cadence',
+    appName: 'Îro Dîsa',
     nav: {
       today: 'Today',
       calendar: 'Calendar',
@@ -527,14 +535,22 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       advanceTag: (m) => `${m}m early`,
       exactTag: 'Exact time',
       subtaskTag: 'Subtask',
-      markDone: 'Completed',
+      markDone: 'Successful',
+      startAction: 'Start',
       markFailed: 'Failed',
       dismiss: 'Dismiss',
       dismissAll: 'Clear All',
       openTask: 'Inspect',
       outcomeMediaHeading: 'Outcome Media Playback',
       clearOutcomePreview: 'Clear playback',
-      systemNotificationSuccessTitle: (t) => `Completed: ${t}`,
+      startedFloatingTitle: 'Started',
+      floatingWindowTitle: 'Floating Player',
+      minimizeWindow: 'Minimize',
+      expandWindow: 'Expand',
+      restoreWindow: 'Restore',
+      dragToMove: 'Drag to move',
+      selectedForNotification: 'Selected',
+      systemNotificationSuccessTitle: (t) => `Successful: ${t}`,
       systemNotificationAdvanceTitle: (m, t) => `In ${m} min: ${t}`,
       systemNotificationExactTitle: (t) => `Now: ${t}`,
       storageWarningDismiss: 'Dismiss storage warning',
@@ -598,7 +614,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
   },
 
   tr: {
-    appName: 'Cadence',
+    appName: 'Îro Dîsa',
     nav: {
       today: 'Bugün',
       calendar: 'Takvim',
@@ -833,14 +849,22 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       advanceTag: (m) => `${m} dk kala`,
       exactTag: 'Tam saat',
       subtaskTag: 'Alt görev',
-      markDone: 'Tamamlandı',
+      markDone: 'Başarılı',
+      startAction: 'Başlat',
       markFailed: 'Başarısız',
       dismiss: 'Kapat',
       dismissAll: 'Tümünü Temizle',
       openTask: 'İncele',
       outcomeMediaHeading: 'Sonuç Medyası Oynatıcı',
       clearOutcomePreview: 'Oynatmayı temizle',
-      systemNotificationSuccessTitle: (t) => `Tamamlandı: ${t}`,
+      startedFloatingTitle: 'Başlatıldı',
+      floatingWindowTitle: 'Yüzen Pencere',
+      minimizeWindow: 'Küçült',
+      expandWindow: 'Genişlet',
+      restoreWindow: 'Büyüt',
+      dragToMove: 'Taşımak için sürükle',
+      selectedForNotification: 'Seçili',
+      systemNotificationSuccessTitle: (t) => `Başarılı: ${t}`,
       systemNotificationAdvanceTitle: (m, t) => `${m} dk kaldı: ${t}`,
       systemNotificationExactTitle: (t) => `Şimdi: ${t}`,
       storageWarningDismiss: 'Depolama uyarısını kapat',
@@ -904,7 +928,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
   },
 
   ku: {
-    appName: 'Cadence',
+    appName: 'Îro Dîsa',
     nav: {
       today: 'Îro',
       calendar: 'Salname',
@@ -1139,14 +1163,22 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       advanceTag: (m) => `${m} xul berê`,
       exactTag: 'Wextê rast',
       subtaskTag: 'Binerk',
-      markDone: 'Temam bû',
+      markDone: 'Serkeftî',
+      startAction: 'Dest pê bike',
       markFailed: 'Biserneket',
       dismiss: 'Bigire',
       dismissAll: 'Hemûyan Paqij Bike',
       openTask: 'Bibîne',
       outcomeMediaHeading: 'Lîstikvana Medyaya Encamê',
       clearOutcomePreview: 'Lîstinê paqij bike',
-      systemNotificationSuccessTitle: (t) => `Temam bû: ${t}`,
+      startedFloatingTitle: 'Hate destpêkirin',
+      floatingWindowTitle: 'Pencereya Şemitok',
+      minimizeWindow: 'Biçûk bike',
+      expandWindow: 'Fireh bike',
+      restoreWindow: 'Mezin bike',
+      dragToMove: 'Bikişîne bo livandinê',
+      selectedForNotification: 'Hilbijartî',
+      systemNotificationSuccessTitle: (t) => `Serkeftî: ${t}`,
       systemNotificationAdvanceTitle: (m, t) => `Piştî ${m} xulekan: ${t}`,
       systemNotificationExactTitle: (t) => `Niha: ${t}`,
       storageWarningDismiss: 'Hişyariya hilanînê bigire',

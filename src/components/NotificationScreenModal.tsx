@@ -39,7 +39,8 @@ interface NotificationScreenModalProps {
   tasks: TaskItem[];
   outcomePreview: OutcomeMediaState | null;
   onClearOutcomePreview: () => void;
-  onCompleteFromAlert: (alert: ReminderAlert) => void;
+  onStartFromAlert: (alert: ReminderAlert, preferredMediaId?: string) => void;
+  onCompleteFromAlert: (alert: ReminderAlert, preferredMediaId?: string) => void;
   onFailFromAlert: (alert: ReminderAlert) => void;
   onDismissAlert: (alertId: string) => void;
   onDismissAllAlerts: () => void;
@@ -82,6 +83,7 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
   tasks,
   outcomePreview,
   onClearOutcomePreview,
+  onStartFromAlert,
   onCompleteFromAlert,
   onFailFromAlert,
   onDismissAlert,
@@ -89,6 +91,9 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
   onInspectTask,
 }) => {
   const [activeTab, setActiveTab] = useState<'active' | 'upcoming'>('active');
+  const [selectedMediaByAlert, setSelectedMediaByAlert] = useState<
+    Record<string, string>
+  >({});
   const [lightboxState, setLightboxState] = useState<{
     items: MediaAttachment[];
     index: number;
@@ -198,10 +203,20 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                 {alerts.map((alert) => {
                   const task = tasks.find((item) => item.id === alert.taskId);
                   const mediaItems = gatherAlertMedia(task, alert);
-                  const heroVisual = mediaItems.find(
-                    (m) => isImageMedia(m) || isVideoMedia(m)
-                  );
-                  const firstAudio = mediaItems.find(isAudioMedia);
+                  const chosenId = selectedMediaByAlert[alert.id];
+                  const selectedItem =
+                    mediaItems.find((m) => m.id === chosenId) ?? mediaItems[0];
+                  const heroVisual =
+                    selectedItem &&
+                    (isImageMedia(selectedItem) || isVideoMedia(selectedItem))
+                      ? selectedItem
+                      : mediaItems.find(
+                          (m) => isImageMedia(m) || isVideoMedia(m)
+                        );
+                  const activeAudio =
+                    selectedItem && isAudioMedia(selectedItem)
+                      ? selectedItem
+                      : mediaItems.find(isAudioMedia);
 
                   const timingLabel =
                     alert.kind === 'advance' && alert.minutesBefore
@@ -251,7 +266,7 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                             onClick={() =>
                               setLightboxState({
                                 items: mediaItems,
-                                index: mediaItems.indexOf(heroVisual),
+                                index: Math.max(0, mediaItems.indexOf(heroVisual)),
                               })
                             }
                             aria-label={`${t.media.openMedia}: ${heroVisual.name}`}
@@ -297,7 +312,7 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                       )}
 
                       {/* Inline Acoustic Card when Audio is Attached */}
-                      {firstAudio && (
+                      {activeAudio && (
                         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
@@ -305,17 +320,17 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                                 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0"
                                 aria-hidden="true"
                               />
-                              <span className="truncate">{firstAudio.name}</span>
+                              <span className="truncate">{activeAudio.name}</span>
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
                               <AudioWaveformVisual compact />
                               <span className="text-[11px] font-mono-num text-slate-400">
-                                {formatBytes(firstAudio.size)}
+                                {formatBytes(activeAudio.size)}
                               </span>
                             </div>
                           </div>
                           <audio
-                            src={firstAudio.dataUrl}
+                            src={activeAudio.dataUrl}
                             controls
                             preload="metadata"
                             className="w-full h-8"
@@ -323,46 +338,73 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                         </div>
                       )}
 
-                      {/* Multi-Media Quick Strip */}
+                      {/* Multi-Media Quick Selector Strip (selects which media opens in Floating Window) */}
                       {mediaItems.length > 1 && (
-                        <div className="flex items-center gap-1.5 overflow-x-auto">
-                          {mediaItems.map((item, idx) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() =>
-                                setLightboxState({ items: mediaItems, index: idx })
-                              }
-                              aria-label={item.name}
-                              className="w-11 h-11 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer hover:border-[var(--accent)]"
-                            >
-                              {isImageMedia(item) ? (
-                                <img
-                                  src={item.dataUrl}
-                                  alt={item.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : isVideoMedia(item) ? (
-                                <Film
-                                  className="w-4 h-4 text-slate-500"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <FileAudio
-                                  className="w-4 h-4 text-[var(--accent)]"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </button>
-                          ))}
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          {mediaItems.map((item) => {
+                            const isChosen = selectedItem?.id === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMediaByAlert((prev) => ({
+                                    ...prev,
+                                    [alert.id]: item.id,
+                                  }))
+                                }
+                                aria-label={`${t.notifications.selectedForNotification}: ${item.name}`}
+                                aria-pressed={isChosen}
+                                className={`w-11 h-11 rounded-lg overflow-hidden border flex items-center justify-center shrink-0 cursor-pointer bg-white dark:bg-slate-900 transition-all ${
+                                  isChosen
+                                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent-ring)]'
+                                    : 'border-slate-200 dark:border-slate-800 opacity-75 hover:opacity-100'
+                                }`}
+                              >
+                                {isImageMedia(item) ? (
+                                  <img
+                                    src={item.dataUrl}
+                                    alt={item.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : isVideoMedia(item) ? (
+                                  <Film
+                                    className="w-4 h-4 text-slate-500"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <FileAudio
+                                    className="w-4 h-4 text-[var(--accent)]"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => onCompleteFromAlert(alert)}
+                          onClick={() =>
+                            onStartFromAlert(alert, selectedItem?.id)
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                        >
+                          <Play
+                            className="w-3.5 h-3.5 text-[var(--accent)]"
+                            aria-hidden="true"
+                          />
+                          <span>{t.notifications.startAction}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onCompleteFromAlert(alert, selectedItem?.id)
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium hover:bg-[var(--accent-hover)] cursor-pointer whitespace-nowrap"
                         >
                           <Check className="w-3.5 h-3.5" aria-hidden="true" />
