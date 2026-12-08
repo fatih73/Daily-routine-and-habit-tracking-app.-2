@@ -40,9 +40,11 @@ import {
   SocialPlatformMark,
 } from './SocialLinkPlayer';
 import {
+  canPlayLinkInApp,
   getExternalLinkUrl,
   getPlatformDisplayName,
   getSocialEmbedInfo,
+  openExternalUrlDirectly,
 } from '../utils/socialLinks';
 
 interface NotificationScreenModalProps {
@@ -277,12 +279,15 @@ export const NotificationScreenModal: React.FC<NotificationScreenModalProps> = (
                               <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setLightboxState({
-                                      items: mediaItems,
-                                      index: Math.max(0, mediaItems.indexOf(heroVisual)),
-                                    })
-                                  }
+                                  onClick={() => {
+                                    if (!canPlayLinkInApp(heroVisual)) {
+                                      openExternalUrlDirectly(
+                                        getExternalLinkUrl(heroVisual)
+                                      );
+                                      return;
+                                    }
+                                    onStartFromAlert(alert, heroVisual.id);
+                                  }}
                                   className="w-full p-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
                                 >
                                   <div className="flex items-center gap-3 min-w-0">

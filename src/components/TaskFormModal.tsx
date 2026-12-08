@@ -578,14 +578,22 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                           }));
                         }}
                         aria-expanded={isSlotMediaOpen}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                           isSlotMediaOpen || slotAtts.length > 0
                             ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] dark:text-[var(--accent)]'
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                         }`}
                       >
                         <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span className="font-mono-num">{slotAtts.length}</span>
+                        <span className="font-mono-num">
+                          {slotAtts.length}
+                          {slotAtts.some((a) => a.triggerOn === 'success') ||
+                          slotAtts.some((a) => a.triggerOn === 'failure')
+                            ? ` (${slotAtts.filter((a) => a.triggerOn === 'success').length}✓/${
+                                slotAtts.filter((a) => a.triggerOn === 'failure').length
+                              }✕)`
+                            : ''}
+                        </span>
                         {isSlotMediaOpen ? (
                           <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                         ) : (

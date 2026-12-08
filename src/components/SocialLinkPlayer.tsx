@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ExternalLink,
   FileAudio,
@@ -87,6 +87,21 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
   const url = getExternalLinkUrl(attachment);
   const info = getSocialEmbedInfo(url);
   const platformName = getPlatformDisplayName(info.platform);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    const mediaEl = videoRef.current ?? audioRef.current;
+    if (!mediaEl) return;
+
+    mediaEl.play().catch(() => {
+      if (videoRef.current) {
+        videoRef.current.muted = true;
+        void videoRef.current.play().catch(() => undefined);
+      }
+    });
+  }, [attachment.id, autoPlay, info.directMediaKind]);
 
   if (info.directMediaKind === 'image') {
     return (
@@ -105,6 +120,7 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
   if (info.directMediaKind === 'video') {
     return (
       <video
+        ref={videoRef}
         key={attachment.id}
         src={info.originalUrl}
         controls
@@ -132,6 +148,7 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
           </div>
         </div>
         <audio
+          ref={audioRef}
           key={attachment.id}
           src={info.originalUrl}
           controls
@@ -211,7 +228,7 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
       </div>
       <div className="flex items-center justify-between gap-2 pt-1">
         <span className="text-[11px] text-slate-400 truncate">
-          {t.media.autoplayHint}
+          {t.media.directOpenHint}
         </span>
         <a
           href={info.originalUrl}

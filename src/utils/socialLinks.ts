@@ -31,7 +31,10 @@ export function normalizeExternalUrl(raw: string): string | null {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
-    if (!parsed.hostname || (!parsed.hostname.includes('.') && parsed.hostname !== 'localhost')) {
+    if (
+      !parsed.hostname ||
+      (!parsed.hostname.includes('.') && parsed.hostname !== 'localhost')
+    ) {
       return null;
     }
     return parsed.toString();
@@ -65,7 +68,10 @@ export function detectSocialPlatform(url: string): SocialLinkPlatform {
       host === 'x.com' ||
       host.endsWith('.x.com') ||
       host === 'twitter.com' ||
-      host.endsWith('.twitter.com')
+      host.endsWith('.twitter.com') ||
+      host === 'vxtwitter.com' ||
+      host === 'fxtwitter.com' ||
+      host === 'fixupx.com'
     ) {
       return 'x';
     }
@@ -104,28 +110,50 @@ export function getExternalLinkUrl(att: MediaAttachment): string {
   return att.externalUrl || att.dataUrl;
 }
 
-function extractYouTubeId(parsed: URL): { id: string | null; isShort: boolean } {
+function parseYouTubeStartSeconds(rawT: string | null): number | null {
+  if (!rawT) return null;
+  if (/^\d+$/.test(rawT)) return Number(rawT);
+  const match = rawT.match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i);
+  if (!match) return null;
+  const h = Number(match[1] || 0);
+  const m = Number(match[2] || 0);
+  const s = Number(match[3] || 0);
+  const total = h * 3600 + m * 60 + s;
+  return total > 0 ? total : null;
+}
+
+function extractYouTubeId(parsed: URL): {
+  id: string | null;
+  isShort: boolean;
+  startSeconds: number | null;
+} {
   const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
   const segments = parsed.pathname.split('/').filter(Boolean);
+  const startSeconds = parseYouTubeStartSeconds(
+    parsed.searchParams.get('t') || parsed.searchParams.get('start')
+  );
 
   if (host === 'youtu.be' && segments[0]) {
-    return { id: segments[0], isShort: false };
+    return { id: segments[0], isShort: false, startSeconds };
   }
 
-  if (parsed.pathname === '/watch') {
+  if (segments[0] === 'watch' || parsed.pathname === '/watch') {
     const v = parsed.searchParams.get('v');
-    return { id: v, isShort: false };
+    return { id: v, isShort: false, startSeconds };
   }
 
   if (segments[0] === 'shorts' && segments[1]) {
-    return { id: segments[1], isShort: true };
+    return { id: segments[1], isShort: true, startSeconds };
   }
 
-  if ((segments[0] === 'live' || segments[0] === 'embed' || segments[0] === 'v') && segments[1]) {
-    return { id: segments[1], isShort: false };
+  if (
+    (segments[0] === 'live' || segments[0] === 'embed' || segments[0] === 'v') &&
+    segments[1]
+  ) {
+    return { id: segments[1], isShort: false, startSeconds };
   }
 
-  return { id: null, isShort: false };
+  return { id: null, isShort: false, startSeconds };
 }
 
 export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
@@ -184,14 +212,15 @@ export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
   }
 
   if (platform === 'youtube') {
-    const { id, isShort } = extractYouTubeId(parsed);
+    const { id, isShort, startSeconds } = extractYouTubeId(parsed);
     if (id) {
       const cleanId = id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const startParam = startSeconds ? `&start=${startSeconds}` : '';
       return {
         platform,
         originalUrl: parsed.toString(),
         hostname,
-        embedUrl: `https://www.youtube.com/embed/${cleanId}?autoplay=1&playsinline=1&rel=0`,
+        embedUrl: `https://www.youtube.com/embed/${cleanId}?autoplay=1&playsinline=1&rel=0${startParam}`,
         thumbnailUrl: `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg`,
         isVerticalEmbed: isShort,
       };
@@ -199,7 +228,7 @@ export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
   }
 
   if (platform === 'tiktok') {
-    const match = parsed.pathname.match(/\/video\/(\d+)/);
+    const match = parsed.pathname.match(/\/(?:video|photo)\/(\d+)/);
     if (match?.[1]) {
       return {
         platform,
@@ -213,7 +242,9 @@ export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
   }
 
   if (platform === 'instagram') {
-    const match = parsed.pathname.match(/\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
+    const match = parsed.pathname.match(
+      /\/(?:share\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/
+    );
     if (match?.[1] && match?.[2]) {
       const kind = match[1] === 'reels' ? 'reel' : match[1];
       return {
@@ -241,6 +272,38 @@ export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
     }
   }
 
+  // Vimeo embed
+  if (hostname === 'vimeo.com' || hostname.endsWith('.vimeo.com')) {
+    const vimeoMatch = parsed.pathname.match(/\/(\d+)/);
+    if (vimeoMatch?.[1]) {
+      return {
+        platform: 'link',
+        originalUrl: parsed.toString(),
+        hostname,
+        embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1`,
+        thumbnailUrl: null,
+        isVerticalEmbed: false,
+      };
+    }
+  }
+
+  // Spotify embed
+  if (hostname === 'open.spotify.com') {
+    const spotifyMatch = parsed.pathname.match(
+      /\/(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/
+    );
+    if (spotifyMatch?.[1] && spotifyMatch?.[2]) {
+      return {
+        platform: 'link',
+        originalUrl: parsed.toString(),
+        hostname,
+        embedUrl: `https://open.spotify.com/embed/${spotifyMatch[1]}/${spotifyMatch[2]}`,
+        thumbnailUrl: null,
+        isVerticalEmbed: false,
+      };
+    }
+  }
+
   return {
     platform,
     originalUrl: parsed.toString(),
@@ -249,6 +312,37 @@ export function getSocialEmbedInfo(rawUrl: string): SocialEmbedInfo {
     thumbnailUrl: null,
     isVerticalEmbed: false,
   };
+}
+
+export function canPlayLinkInApp(att: MediaAttachment): boolean {
+  if (!isSocialLinkAttachment(att)) return true;
+  const info = getSocialEmbedInfo(getExternalLinkUrl(att));
+  return Boolean(info.embedUrl || info.directMediaKind);
+}
+
+/**
+ * Opens an external link directly without browser/window.open approval popups
+ * by clicking a transient anchor element inside the current user gesture.
+ */
+export function openExternalUrlDirectly(rawUrl: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const safeUrl = normalizeExternalUrl(rawUrl);
+  if (!safeUrl) return false;
+
+  const anchor = document.createElement('a');
+  anchor.href = safeUrl;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  try {
+    anchor.click();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(anchor);
+  }
 }
 
 export function deriveLinkDisplayTitle(

@@ -190,10 +190,12 @@ export interface Translations {
     invalidLinkError: string;
     openExternalLink: string;
     autoplayHint: string;
+    directOpenHint: string;
     emptyHint: string;
     fileTooLargeError: (name: string, maxMb: number) => string;
     readError: (name: string) => string;
     triggerLabel: string;
+    triggerFilterAll: string;
     triggerAlways: string;
     triggerSuccess: string;
     triggerFailure: string;
@@ -275,7 +277,9 @@ export interface Translations {
     outcomeMediaHeading: string;
     clearOutcomePreview: string;
     startedFloatingTitle: string;
+    failedFloatingTitle: string;
     floatingWindowTitle: string;
+    openInFloatingWindow: string;
     minimizeWindow: string;
     expandWindow: string;
     restoreWindow: string;
@@ -482,11 +486,13 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       invalidLinkError: 'Enter a valid link (e.g., https://youtube.com/... or instagram.com/...).',
       openExternalLink: 'Open Link',
       autoplayHint: 'Embedded playback ready. Open link externally if blocked by platform.',
+      directOpenHint: 'Opens directly without confirmation.',
       emptyHint: 'Attach GIFs, photos, audio, video, or social media links (YouTube, TikTok, Instagram, X).',
       fileTooLargeError: (name, maxMb) => `"${name}" exceeds the ${maxMb} MB storage limit.`,
       readError: (name) => `Could not attach "${name}".`,
       triggerLabel: 'Play trigger',
-      triggerAlways: 'Always / Reference',
+      triggerFilterAll: 'All',
+      triggerAlways: 'Always / Start',
       triggerSuccess: 'On Success',
       triggerFailure: 'On Failure',
       videoBadge: 'VIDEO',
@@ -568,7 +574,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       outcomeMediaHeading: 'Outcome Media Playback',
       clearOutcomePreview: 'Clear playback',
       startedFloatingTitle: 'Started',
+      failedFloatingTitle: 'Failed',
       floatingWindowTitle: 'Floating Player',
+      openInFloatingWindow: 'Floating Player',
       minimizeWindow: 'Minimize',
       expandWindow: 'Expand',
       restoreWindow: 'Restore',
@@ -808,11 +816,13 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       invalidLinkError: 'Geçerli bir bağlantı girin (örn. https://youtube.com/... veya instagram.com/...).',
       openExternalLink: 'Bağlantıyı Aç',
       autoplayHint: 'Uygulama içi oynatıcı hazır. Platform engellerse bağlantıyı dışarıda açın.',
+      directOpenHint: 'Onay istemeden doğrudan açılır.',
       emptyHint: 'GIF, fotoğraf, ses, video veya sosyal medya bağlantıları (YouTube, TikTok, Instagram, X) ekleyin.',
       fileTooLargeError: (name, maxMb) => `"${name}" dosyası ${maxMb} MB depolama sınırını aşıyor.`,
       readError: (name) => `"${name}" eklenemedi.`,
       triggerLabel: 'Oynatma zamanı',
-      triggerAlways: 'Her zaman / Referans',
+      triggerFilterAll: 'Tümü',
+      triggerAlways: 'Her zaman / Başlat',
       triggerSuccess: 'Başarılı Olunca',
       triggerFailure: 'Başarısız Olunca',
       videoBadge: 'VİDEO',
@@ -894,7 +904,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       outcomeMediaHeading: 'Sonuç Medyası Oynatıcı',
       clearOutcomePreview: 'Oynatmayı temizle',
       startedFloatingTitle: 'Başlatıldı',
+      failedFloatingTitle: 'Başarısız',
       floatingWindowTitle: 'Yüzen Pencere',
+      openInFloatingWindow: 'Yüzen Pencere',
       minimizeWindow: 'Küçült',
       expandWindow: 'Genişlet',
       restoreWindow: 'Büyüt',
@@ -1134,11 +1146,13 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       invalidLinkError: 'Lînkeke derbasdar binivîse (mînak: https://youtube.com/... an instagram.com/...).',
       openExternalLink: 'Lînkê Veke',
       autoplayHint: 'Lîstikvana nav-sepanê amade ye. Heke platform asteng bike lînkê li derve veke.',
+      directOpenHint: 'Bêyî erêkirinê rasterast tê vekirin.',
       emptyHint: 'GIF, wêne, deng, vîdyo an lînkên medya civakî (YouTube, TikTok, Instagram, X) lê zêde bike.',
       fileTooLargeError: (name, maxMb) => `Pelê "${name}" ji sînorê hilanînê yê ${maxMb} MB derbas dibe.`,
       readError: (name) => `"${name}" nehate lêzêdekirin.`,
       triggerLabel: 'Dema lîstinê',
-      triggerAlways: 'Her tim / Çavkanî',
+      triggerFilterAll: 'Hemû',
+      triggerAlways: 'Her tim / Destpêk',
       triggerSuccess: 'Li ser Serkeftinê',
       triggerFailure: 'Li ser Biserneketinê',
       videoBadge: 'VÎDYO',
@@ -1220,7 +1234,9 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       outcomeMediaHeading: 'Lîstikvana Medyaya Encamê',
       clearOutcomePreview: 'Lîstinê paqij bike',
       startedFloatingTitle: 'Hate destpêkirin',
+      failedFloatingTitle: 'Biserneket',
       floatingWindowTitle: 'Pencereya Şemitok',
+      openInFloatingWindow: 'Pencereya Şemitok',
       minimizeWindow: 'Biçûk bike',
       expandWindow: 'Fireh bike',
       restoreWindow: 'Mezin bike',

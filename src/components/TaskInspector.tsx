@@ -63,6 +63,14 @@ interface TaskInspectorProps {
     outcome: 'completed' | 'failed',
     slotId?: string
   ) => void;
+  onOpenFloatingMedia?: (
+    task: TaskItem,
+    options?: {
+      slotId?: string;
+      subtaskId?: string;
+      preferredMediaId?: string;
+    }
+  ) => void;
   onEditTask: (task: TaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onCloseMobile?: () => void;
@@ -79,6 +87,7 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
   onSetWholeTaskOutcome,
   onSetSubtaskOutcome,
   onPreviewOutcomeMedia,
+  onOpenFloatingMedia,
   onEditTask,
   onDeleteTask,
   onCloseMobile,
@@ -553,6 +562,15 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
                       onUpdateTrigger={(attId, triggerOn) =>
                         handleUpdateSubtaskTrigger(sub.id, attId, triggerOn)
                       }
+                      onOpenInFloating={
+                        onOpenFloatingMedia
+                          ? (att) =>
+                              onOpenFloatingMedia(task, {
+                                subtaskId: sub.id,
+                                preferredMediaId: att.id,
+                              })
+                          : undefined
+                      }
                     />
                   </div>
                 );
@@ -587,6 +605,14 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
             onAdd={handleAddGeneralAttachment}
             onRemove={handleRemoveGeneralAttachment}
             onUpdateTrigger={handleUpdateGeneralTrigger}
+            onOpenInFloating={
+              onOpenFloatingMedia
+                ? (att) =>
+                    onOpenFloatingMedia(task, {
+                      preferredMediaId: att.id,
+                    })
+                : undefined
+            }
           />
         </div>
 
@@ -741,6 +767,15 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
                           ),
                         })
                       }
+                      onOpenInFloating={
+                        onOpenFloatingMedia
+                          ? (att) =>
+                              onOpenFloatingMedia(task, {
+                                slotId: slot.id,
+                                preferredMediaId: att.id,
+                              })
+                          : undefined
+                      }
                     />
                   </div>
 
@@ -782,6 +817,15 @@ export const TaskInspector: React.FC<TaskInspectorProps> = ({
                         },
                       });
                     }}
+                    onOpenInFloating={
+                      onOpenFloatingMedia
+                        ? (att) =>
+                            onOpenFloatingMedia(task, {
+                              slotId: slot.id,
+                              preferredMediaId: att.id,
+                            })
+                        : undefined
+                    }
                   />
                 </div>
               );

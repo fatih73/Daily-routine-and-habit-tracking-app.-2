@@ -21,6 +21,7 @@ import {
 } from '../types/planner';
 import {
   addDays,
+  collectNotificationMedia,
   formatDateKey,
   formatDisplayDate,
   formatTime12h,
@@ -50,7 +51,12 @@ import {
   getPlatformAccentClasses,
   SocialPlatformMark,
 } from './SocialLinkPlayer';
-import { getExternalLinkUrl, getSocialEmbedInfo } from '../utils/socialLinks';
+import {
+  canPlayLinkInApp,
+  getExternalLinkUrl,
+  getSocialEmbedInfo,
+  openExternalUrlDirectly,
+} from '../utils/socialLinks';
 
 interface TodayViewProps {
   tasks: TaskItem[];
@@ -79,6 +85,14 @@ interface TodayViewProps {
     status: TaskOutcomeStatus
   ) => void;
   onOpenNewTask: (presetDate?: string) => void;
+  onOpenFloatingPlayer?: (
+    task: TaskItem,
+    options?: {
+      dateKey?: string;
+      slotId?: string;
+      preferredMediaId?: string;
+    }
+  ) => void;
   onUiClick?: () => void;
 }
 
@@ -95,6 +109,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onSetWholeTaskOutcome,
   onSetSubtaskOutcome,
   onOpenNewTask,
+  onOpenFloatingPlayer,
   onUiClick,
 }) => {
   const [lightboxState, setLightboxState] = useState<{
@@ -346,6 +361,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 type="button"
                 onClick={() => {
                   onUiClick?.();
+                  if (isLinkMedia(media) && !canPlayLinkInApp(media)) {
+                    openExternalUrlDirectly(getExternalLinkUrl(media));
+                    return;
+                  }
+                  if (onOpenFloatingPlayer) {
+                    onOpenFloatingPlayer(task, {
+                      dateKey: selectedDateKey,
+                      preferredMediaId: media.id,
+                    });
+                    return;
+                  }
                   setLightboxState({ items: previewMedia, index: idx });
                 }}
                 aria-label={`${t.media.openMedia}: ${media.name}`}
@@ -509,7 +535,29 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   )}
                 </button>
 
-                <div className="flex items-center gap-2 shrink-0 text-xs text-slate-400 dark:text-slate-500">
+                <div className="flex items-center gap-1.5 shrink-0 text-xs text-slate-400 dark:text-slate-500">
+                  {onOpenFloatingPlayer &&
+                    collectNotificationMedia(task, 'start', {
+                      dateKey: selectedDateKey,
+                      slotId: slot.id,
+                    }).some(isPlayableMediaUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUiClick?.();
+                          onOpenFloatingPlayer(task, {
+                            dateKey: selectedDateKey,
+                            slotId: slot.id,
+                          });
+                        }}
+                        aria-label={`${t.notifications.openInFloatingWindow}: ${formatTime12h(slot.time)}`}
+                        title={t.notifications.openInFloatingWindow}
+                        className="p-1 rounded-md text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+
                   <button
                     type="button"
                     onClick={() =>

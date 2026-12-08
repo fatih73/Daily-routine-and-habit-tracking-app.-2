@@ -82,8 +82,18 @@ import {
   FloatingMediaState,
   FloatingMediaWindow,
 } from './components/FloatingMediaWindow';
-import { isImageMedia, isLinkMedia } from './components/MediaAttachments';
-import { getExternalLinkUrl, getSocialEmbedInfo } from './utils/socialLinks';
+import {
+  isImageMedia,
+  isLinkMedia,
+  isPlayableMediaUrl,
+} from './components/MediaAttachments';
+import {
+  canPlayLinkInApp,
+  getExternalLinkUrl,
+  getSocialEmbedInfo,
+  openExternalUrlDirectly,
+} from './utils/socialLinks';
+import { hydrateAttachment } from './utils/mediaStore';
 
 function pickNotificationPreviewImage(
   attachments: TaskItem['attachments'] | undefined
@@ -243,6 +253,95 @@ export function App() {
     playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
   }, [preferences.soundEnabled, preferences.soundVolume]);
 
+  const launchMediaOrDirectLink = useCallback(
+    (
+      task: TaskItem,
+      mode: 'start' | 'completed' | 'failed',
+      source: 'app' | 'notification',
+      options?: {
+        dateKey?: string;
+        slotId?: string;
+        subtaskId?: string;
+        subtitle?: string;
+        preferredMediaId?: string;
+      }
+    ) => {
+      const rawMedia = collectNotificationMedia(task, mode, options);
+      if (rawMedia.length === 0) return;
+
+      const openWithMedia = (resolvedMedia: typeof rawMedia) => {
+        const playable = resolvedMedia.filter(isPlayableMediaUrl);
+        if (playable.length === 0) return;
+
+        const primary =
+          (options?.preferredMediaId
+            ? playable.find((m) => m.id === options.preferredMediaId)
+            : undefined) ?? playable[0];
+
+        if (isLinkMedia(primary) && !canPlayLinkInApp(primary)) {
+          openExternalUrlDirectly(getExternalLinkUrl(primary));
+        }
+
+        const embeddableOrLocal = playable.filter(
+          (m) => !isLinkMedia(m) || canPlayLinkInApp(m)
+        );
+        if (embeddableOrLocal.length === 0 && playable.length === 1) {
+          return;
+        }
+
+        if (source === 'notification') {
+          setNotificationScreenOpen(false);
+          setNotificationOutcomePreview(null);
+        }
+
+        setFloatingMedia({
+          mode,
+          taskId: task.id,
+          slotId: options?.slotId,
+          subtaskId: options?.subtaskId,
+          dateStr: options?.dateKey,
+          taskTitle: task.title,
+          subtitle: options?.subtitle,
+          media: playable,
+          initialMediaId: options?.preferredMediaId,
+        });
+      };
+
+      const hasPendingIdb = rawMedia.some((att) =>
+        att.dataUrl?.startsWith('idb://')
+      );
+      if (hasPendingIdb) {
+        const readyNow = rawMedia.filter(isPlayableMediaUrl);
+        if (readyNow.length > 0) {
+          openWithMedia(readyNow);
+        }
+        void Promise.all(rawMedia.map(hydrateAttachment)).then((hydrated) => {
+          const hydratedPlayable = hydrated.filter(isPlayableMediaUrl);
+          if (hydratedPlayable.length === 0) return;
+          setFloatingMedia((prev) =>
+            prev && prev.taskId === task.id && prev.mode === mode
+              ? { ...prev, media: hydratedPlayable }
+              : {
+                  mode,
+                  taskId: task.id,
+                  slotId: options?.slotId,
+                  subtaskId: options?.subtaskId,
+                  dateStr: options?.dateKey,
+                  taskTitle: task.title,
+                  subtitle: options?.subtitle,
+                  media: hydratedPlayable,
+                  initialMediaId: options?.preferredMediaId,
+                }
+          );
+        });
+        return;
+      }
+
+      openWithMedia(rawMedia);
+    },
+    []
+  );
+
   const triggerOutcomeFeedback = useCallback(
     (
       task: TaskItem,
@@ -264,39 +363,7 @@ export function App() {
 
       const media = collectNotificationMedia(task, outcome, options);
       if (media.length > 0) {
-        if (source === 'notification') {
-          if (outcome === 'completed') {
-            setNotificationScreenOpen(false);
-            setFloatingMedia({
-              mode: 'completed',
-              taskId: task.id,
-              slotId: options?.slotId,
-              subtaskId: options?.subtaskId,
-              dateStr: options?.dateKey,
-              taskTitle: task.title,
-              subtitle: options?.subtitle,
-              media,
-              initialMediaId: options?.preferredMediaId,
-            });
-          } else {
-            setNotificationOutcomePreview({
-              outcome,
-              taskTitle: task.title,
-              subtitle: options?.subtitle,
-              media,
-              source,
-            });
-            setNotificationScreenOpen(true);
-          }
-        } else {
-          setInAppOutcomeModal({
-            outcome,
-            taskTitle: task.title,
-            subtitle: options?.subtitle,
-            media,
-            source,
-          });
-        }
+        launchMediaOrDirectLink(task, outcome, source, options);
       }
 
       if (outcome === 'completed' && preferences.notificationsEnabled) {
@@ -311,6 +378,7 @@ export function App() {
       }
     },
     [
+      launchMediaOrDirectLink,
       preferences.soundEnabled,
       preferences.soundVolume,
       preferences.notificationsEnabled,
@@ -556,6 +624,39 @@ export function App() {
     [clickSound, triggerOutcomeFeedback]
   );
 
+  const handleOpenFloatingPlayer = useCallback(
+    (
+      task: TaskItem,
+      options?: {
+        dateKey?: string;
+        slotId?: string;
+        subtaskId?: string;
+        preferredMediaId?: string;
+      }
+    ) => {
+      clickSound();
+      const slot = options?.slotId
+        ? task.slots.find((s) => s.id === options.slotId)
+        : undefined;
+      const sub = options?.subtaskId
+        ? task.subtasks?.find((s) => s.id === options.subtaskId)
+        : undefined;
+      const subtitle = sub?.title
+        ? sub.title
+        : slot
+        ? `${formatTime12h(slot.time)}${slot.label ? ` · ${slot.label}` : ''}`
+        : undefined;
+      launchMediaOrDirectLink(task, 'start', 'app', {
+        dateKey: options?.dateKey ?? selectedDateKey,
+        slotId: options?.slotId,
+        subtaskId: options?.subtaskId,
+        preferredMediaId: options?.preferredMediaId,
+        subtitle,
+      });
+    },
+    [clickSound, launchMediaOrDirectLink, selectedDateKey]
+  );
+
   const handleStartFromAlert = useCallback(
     (alert: ReminderAlert, preferredMediaId?: string) => {
       clickSound();
@@ -566,42 +667,29 @@ export function App() {
               (item) =>
                 collectNotificationMedia(item, 'start', {
                   dateKey: alert.dateStr,
+                  preferredMediaId,
                 }).length > 0
             ) ?? tasksRef.current[0];
 
       if (matchedTask) {
         setInspectedTaskId(matchedTask.id);
-        const media = collectNotificationMedia(matchedTask, 'start', {
+        launchMediaOrDirectLink(matchedTask, 'start', 'notification', {
           dateKey: alert.dateStr,
           slotId: alert.slotId,
           subtaskId: alert.subtaskId,
           preferredMediaId,
+          subtitle: `${formatTime12h(alert.slotTime)}${
+            alert.subtaskTitle
+              ? ` · ${alert.subtaskTitle}`
+              : alert.slotLabel
+              ? ` · ${alert.slotLabel}`
+              : ''
+          }`,
         });
-
-        if (media.length > 0) {
-          setNotificationScreenOpen(false);
-          setFloatingMedia({
-            mode: 'start',
-            taskId: matchedTask.id,
-            slotId: alert.slotId,
-            subtaskId: alert.subtaskId,
-            dateStr: alert.dateStr,
-            taskTitle: matchedTask.title,
-            subtitle: `${formatTime12h(alert.slotTime)}${
-              alert.subtaskTitle
-                ? ` · ${alert.subtaskTitle}`
-                : alert.slotLabel
-                ? ` · ${alert.slotLabel}`
-                : ''
-            }`,
-            media,
-            initialMediaId: preferredMediaId,
-          });
-        }
       }
       setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
     },
-    [clickSound]
+    [clickSound, launchMediaOrDirectLink]
   );
 
   const handleCompleteFromAlert = useCallback(
@@ -616,7 +704,7 @@ export function App() {
             'notification',
             preferredMediaId
           );
-        } else {
+        } else if (alert.slotId) {
           handleSetSlotOutcome(
             alert.taskId,
             alert.dateStr,
@@ -625,29 +713,33 @@ export function App() {
             'notification',
             preferredMediaId
           );
+        } else {
+          handleSetWholeTaskOutcome(
+            alert.taskId,
+            alert.dateStr,
+            'completed',
+            'notification'
+          );
         }
       } else {
         playCompletionChime(preferences.soundEnabled, preferences.soundVolume);
-        const sample = tasksRef.current[0];
+        const sample =
+          tasksRef.current.find((item) =>
+            collectNotificationMedia(item, 'completed', {
+              dateKey: alert.dateStr,
+              preferredMediaId,
+            }).some(isPlayableMediaUrl)
+          ) ?? tasksRef.current[0];
         if (sample) {
-          const media = collectNotificationMedia(sample, 'completed', {
+          launchMediaOrDirectLink(sample, 'completed', 'notification', {
+            dateKey: alert.dateStr,
+            slotId: alert.slotId,
+            subtaskId: alert.subtaskId,
             preferredMediaId,
+            subtitle: `${formatTime12h(alert.slotTime)}${
+              alert.slotLabel ? ` · ${alert.slotLabel}` : ''
+            }`,
           });
-          if (media.length > 0) {
-            setNotificationScreenOpen(false);
-            setFloatingMedia({
-              mode: 'completed',
-              taskId: sample.id,
-              slotId: alert.slotId,
-              dateStr: alert.dateStr,
-              taskTitle: sample.title,
-              subtitle: `${formatTime12h(alert.slotTime)}${
-                alert.slotLabel ? ` · ${alert.slotLabel}` : ''
-              }`,
-              media,
-              initialMediaId: preferredMediaId,
-            });
-          }
         }
       }
       setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
@@ -655,6 +747,8 @@ export function App() {
     [
       handleSetSlotOutcome,
       handleSetSubtaskOutcome,
+      handleSetWholeTaskOutcome,
+      launchMediaOrDirectLink,
       preferences.soundEnabled,
       preferences.soundVolume,
     ]
@@ -671,7 +765,7 @@ export function App() {
             'failed',
             'notification'
           );
-        } else {
+        } else if (alert.slotId) {
           handleSetSlotOutcome(
             alert.taskId,
             alert.dateStr,
@@ -679,21 +773,31 @@ export function App() {
             'failed',
             'notification'
           );
+        } else {
+          handleSetWholeTaskOutcome(
+            alert.taskId,
+            alert.dateStr,
+            'failed',
+            'notification'
+          );
         }
       } else {
         playFailureTone(preferences.soundEnabled, preferences.soundVolume);
-        const sample = tasksRef.current[0];
+        const sample =
+          tasksRef.current.find((item) =>
+            collectNotificationMedia(item, 'failed', {
+              dateKey: alert.dateStr,
+            }).some(isPlayableMediaUrl)
+          ) ?? tasksRef.current[0];
         if (sample) {
-          const media = collectNotificationMedia(sample, 'failed');
-          if (media.length > 0) {
-            setNotificationOutcomePreview({
-              outcome: 'failed',
-              taskTitle: sample.title,
-              media,
-              source: 'notification',
-            });
-            setNotificationScreenOpen(true);
-          }
+          launchMediaOrDirectLink(sample, 'failed', 'notification', {
+            dateKey: alert.dateStr,
+            slotId: alert.slotId,
+            subtaskId: alert.subtaskId,
+            subtitle: `${formatTime12h(alert.slotTime)}${
+              alert.slotLabel ? ` · ${alert.slotLabel}` : ''
+            }`,
+          });
         }
       }
       setActiveAlerts((prev) => prev.filter((a) => a.id !== alert.id));
@@ -701,6 +805,8 @@ export function App() {
     [
       handleSetSlotOutcome,
       handleSetSubtaskOutcome,
+      handleSetWholeTaskOutcome,
+      launchMediaOrDirectLink,
       preferences.soundEnabled,
       preferences.soundVolume,
     ]
@@ -759,6 +865,13 @@ export function App() {
             'completed',
             'notification'
           );
+        } else {
+          handleSetWholeTaskOutcome(
+            data.taskId,
+            dateStr,
+            'completed',
+            'notification'
+          );
         }
       } else if (action === 'fail' && data.taskId) {
         if (data.subtaskId) {
@@ -774,6 +887,13 @@ export function App() {
             data.taskId,
             dateStr,
             data.slotId,
+            'failed',
+            'notification'
+          );
+        } else {
+          handleSetWholeTaskOutcome(
+            data.taskId,
+            dateStr,
             'failed',
             'notification'
           );
@@ -850,7 +970,12 @@ export function App() {
     return () => {
       unsubNative();
     };
-  }, [handleSetSlotOutcome, handleSetSubtaskOutcome, handleStartFromAlert]);
+  }, [
+    handleSetSlotOutcome,
+    handleSetSubtaskOutcome,
+    handleSetWholeTaskOutcome,
+    handleStartFromAlert,
+  ]);
 
   const inspectedTask = useMemo(
     () => tasks.find((item) => item.id === inspectedTaskId) ?? null,
@@ -1313,6 +1438,7 @@ export function App() {
                   handleSetSubtaskOutcome(id, dk, subId, st, 'app')
                 }
                 onOpenNewTask={handleOpenNewTask}
+                onOpenFloatingPlayer={handleOpenFloatingPlayer}
                 onUiClick={clickSound}
               />
 
@@ -1337,6 +1463,14 @@ export function App() {
                     triggerOutcomeFeedback(task, outcome, 'app', {
                       dateKey: selectedDateKey,
                       slotId,
+                    })
+                  }
+                  onOpenFloatingMedia={(task, opts) =>
+                    handleOpenFloatingPlayer(task, {
+                      dateKey: selectedDateKey,
+                      slotId: opts?.slotId,
+                      subtaskId: opts?.subtaskId,
+                      preferredMediaId: opts?.preferredMediaId,
                     })
                   }
                   onEditTask={handleEditTask}
@@ -1409,6 +1543,14 @@ export function App() {
                 triggerOutcomeFeedback(task, outcome, 'app', {
                   dateKey: selectedDateKey,
                   slotId,
+                })
+              }
+              onOpenFloatingMedia={(task, opts) =>
+                handleOpenFloatingPlayer(task, {
+                  dateKey: selectedDateKey,
+                  slotId: opts?.slotId,
+                  subtaskId: opts?.subtaskId,
+                  preferredMediaId: opts?.preferredMediaId,
                 })
               }
               onEditTask={(item) => {
@@ -1574,6 +1716,40 @@ export function App() {
                     floatingMedia.taskId!,
                     dateStr,
                     'completed',
+                    'notification'
+                  );
+                }
+              }
+            : undefined
+        }
+        onMarkFailed={
+          floatingMedia?.mode === 'start' && floatingMedia.taskId
+            ? () => {
+                const dateStr =
+                  floatingMedia.dateStr || formatDateKey(new Date());
+                if (floatingMedia.subtaskId) {
+                  handleSetSubtaskOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    floatingMedia.subtaskId,
+                    'failed',
+                    'notification',
+                    floatingMedia.initialMediaId
+                  );
+                } else if (floatingMedia.slotId) {
+                  handleSetSlotOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    floatingMedia.slotId,
+                    'failed',
+                    'notification',
+                    floatingMedia.initialMediaId
+                  );
+                } else {
+                  handleSetWholeTaskOutcome(
+                    floatingMedia.taskId!,
+                    dateStr,
+                    'failed',
                     'notification'
                   );
                 }

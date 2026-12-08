@@ -383,3 +383,45 @@ test('slot-specific media and social links override general task media and fall 
     [xFail.id]
   );
 });
+
+test('canPlayLinkInApp and extended embed parsers handle timestamps, Vimeo, Spotify, and general links', async () => {
+  const { createLinkAttachment, getSocialEmbedInfo, canPlayLinkInApp } =
+    await import('./socialLinks');
+
+  const ytTimed = createLinkAttachment({
+    url: 'https://youtu.be/dQw4w9WgXcQ?t=1m30s',
+    triggerOn: 'success',
+  });
+  const vimeo = createLinkAttachment({
+    url: 'https://vimeo.com/76979871',
+    triggerOn: 'always',
+  });
+  const spotify = createLinkAttachment({
+    url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT',
+    triggerOn: 'success',
+  });
+  const website = createLinkAttachment({
+    url: 'https://example.com/checklist',
+    triggerOn: 'failure',
+  });
+
+  assert.ok(ytTimed && vimeo && spotify && website);
+  assert.equal(canPlayLinkInApp(ytTimed), true);
+  assert.equal(canPlayLinkInApp(vimeo), true);
+  assert.equal(canPlayLinkInApp(spotify), true);
+  assert.equal(canPlayLinkInApp(website), false);
+
+  assert.equal(
+    getSocialEmbedInfo(ytTimed.dataUrl).embedUrl,
+    'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&start=90'
+  );
+  assert.equal(
+    getSocialEmbedInfo(vimeo.dataUrl).embedUrl,
+    'https://player.vimeo.com/video/76979871?autoplay=1'
+  );
+  assert.equal(
+    getSocialEmbedInfo(spotify.dataUrl).embedUrl,
+    'https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT'
+  );
+});
+

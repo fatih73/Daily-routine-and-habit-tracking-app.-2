@@ -25,11 +25,13 @@ import { formatBytes } from '../utils/scheduler';
 import { readFileAsDataUrl } from '../utils/storage';
 import { getTranslations } from '../i18n/translations';
 import {
+  canPlayLinkInApp,
   createLinkAttachment,
   getExternalLinkUrl,
   getPlatformDisplayName,
   getSocialEmbedInfo,
   isSocialLinkAttachment,
+  openExternalUrlDirectly,
 } from '../utils/socialLinks';
 import {
   getPlatformAccentClasses,
@@ -42,6 +44,7 @@ interface MediaAttachmentsProps {
   onAdd: (attachment: MediaAttachment) => void;
   onRemove: (attachmentId: string) => void;
   onUpdateTrigger?: (attachmentId: string, triggerOn: MediaTriggerOutcome) => void;
+  onOpenInFloating?: (attachment: MediaAttachment) => void;
   defaultTriggerOn?: MediaTriggerOutcome;
   allowTriggerSelect?: boolean;
   compact?: boolean;
@@ -73,6 +76,9 @@ export function isAudioMedia(att: MediaAttachment): boolean {
 }
 
 export function isPlayableMediaUrl(att: MediaAttachment): boolean {
+  if (isLinkMedia(att)) {
+    return Boolean(getExternalLinkUrl(att));
+  }
   return Boolean(att.dataUrl && !att.dataUrl.startsWith('idb://'));
 }
 
@@ -343,6 +349,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   onAdd,
   onRemove,
   onUpdateTrigger,
+  onOpenInFloating,
   defaultTriggerOn = 'always',
   allowTriggerSelect = false,
   compact = false,
@@ -355,16 +362,24 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   const [linkComposerOpen, setLinkComposerOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('');
   const [linkTitleInput, setLinkTitleInput] = useState('');
+  const [activeOutcomeTab, setActiveOutcomeTab] = useState<
+    'all' | MediaTriggerOutcome
+  >('all');
 
   const t = getTranslations(language);
   const displayLabel = label ?? t.media.attachments;
+
+  const targetTriggerOn: MediaTriggerOutcome =
+    allowTriggerSelect && activeOutcomeTab !== 'all'
+      ? activeOutcomeTab
+      : defaultTriggerOn;
 
   const handleAddLinkSubmit = () => {
     setErrorMsg(null);
     const created = createLinkAttachment({
       url: linkUrlInput,
       title: linkTitleInput,
-      triggerOn: defaultTriggerOn,
+      triggerOn: targetTriggerOn,
     });
     if (!created) {
       setErrorMsg(t.media.invalidLinkError);
@@ -395,7 +410,7 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
           size: file.size,
           dataUrl,
           createdAt: new Date().toISOString(),
-          triggerOn: defaultTriggerOn,
+          triggerOn: targetTriggerOn,
           kind: 'file',
         };
         onAdd(newAttachment);
@@ -409,11 +424,28 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
     }
   };
 
-  const images = attachments.filter(isImageMedia);
-  const videos = attachments.filter(isVideoMedia);
-  const audios = attachments.filter(isAudioMedia);
-  const links = attachments.filter(isLinkMedia);
-  const docs = attachments.filter(
+  const filteredAttachments =
+    allowTriggerSelect && activeOutcomeTab !== 'all'
+      ? attachments.filter(
+          (a) => (a.triggerOn ?? 'always') === activeOutcomeTab
+        )
+      : attachments;
+
+  const alwaysCount = attachments.filter(
+    (a) => !a.triggerOn || a.triggerOn === 'always'
+  ).length;
+  const successCount = attachments.filter(
+    (a) => a.triggerOn === 'success'
+  ).length;
+  const failureCount = attachments.filter(
+    (a) => a.triggerOn === 'failure'
+  ).length;
+
+  const images = filteredAttachments.filter(isImageMedia);
+  const videos = filteredAttachments.filter(isVideoMedia);
+  const audios = filteredAttachments.filter(isAudioMedia);
+  const links = filteredAttachments.filter(isLinkMedia);
+  const docs = filteredAttachments.filter(
     (a) =>
       !isImageMedia(a) &&
       !isVideoMedia(a) &&
@@ -423,6 +455,15 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
   const lightboxItems = [...images, ...videos, ...audios, ...links];
 
   const openInLightbox = (attId: string) => {
+    const target = lightboxItems.find((item) => item.id === attId);
+    if (target && isLinkMedia(target) && !canPlayLinkInApp(target)) {
+      openExternalUrlDirectly(getExternalLinkUrl(target));
+      return;
+    }
+    if (target && onOpenInFloating) {
+      onOpenInFloating(target);
+      return;
+    }
     const idx = lightboxItems.findIndex((item) => item.id === attId);
     if (idx !== -1) {
       setLightboxIndex(idx);
@@ -491,6 +532,54 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
           </button>
         </div>
       </div>
+
+      {allowTriggerSelect && (
+        <div
+          role="tablist"
+          aria-label={t.media.triggerLabel}
+          className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1"
+        >
+          {(
+            [
+              { id: 'all', label: t.media.triggerFilterAll, count: attachments.length, tone: 'neutral' },
+              { id: 'always', label: t.media.triggerAlways, count: alwaysCount, tone: 'neutral' },
+              { id: 'success', label: t.media.triggerSuccess, count: successCount, tone: 'success' },
+              { id: 'failure', label: t.media.triggerFailure, count: failureCount, tone: 'danger' },
+            ] as const
+          ).map((tab) => {
+            const active = activeOutcomeTab === tab.id;
+            const activeClasses =
+              tab.tone === 'success'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : tab.tone === 'danger'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs';
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveOutcomeTab(tab.id)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? activeClasses
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`font-mono-num text-[10px] ${
+                    active ? 'opacity-90' : 'opacity-65'
+                  }`}
+                >
+                  ({tab.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {linkComposerOpen && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
