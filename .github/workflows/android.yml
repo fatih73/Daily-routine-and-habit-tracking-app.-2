@@ -98,17 +98,17 @@ jobs:
 
             if (!xml.includes("HabitAudioAlarmService")) {
               const nativeComponents = `
-        <service
+            <service
             android:name=".HabitAudioAlarmService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <service
+            <service
             android:name=".FloatingOutcomeOverlayService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <receiver
+            <receiver
             android:name=".HabitNotificationActionReceiver"
             android:exported="false">
             <intent-filter>
@@ -116,13 +116,13 @@ jobs:
                 <action android:name="com.jir.rutin.ACTION_HABIT_FAIL" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_DISMISS" />
             </intent-filter>
-        </receiver>
+            </receiver>
 
-        <receiver
+             <receiver
             android:name=".HabitAlarmReceiver"
             android:exported="false" />
 
-        <receiver
+            <receiver
             android:name=".BootCompletedReceiver"
             android:exported="true">
             <intent-filter>
@@ -130,7 +130,7 @@ jobs:
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
-        </receiver>`;
+           </receiver>`;
               xml = xml.replace("</application>", `${nativeComponents}\n    </application>`);
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
