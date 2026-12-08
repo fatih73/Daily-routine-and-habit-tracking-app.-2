@@ -98,17 +98,17 @@ jobs:
 
             if (!xml.includes("<queries>")) {
               const queriesBlock = `    <queries>
-        <intent>
+         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
-        </intent>
-        <intent>
+         </intent>
+         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="http" />
-        </intent>
-    </queries>\n\n`;
+         </intent>
+         </queries>\n\n`;
               xml = xml.replace("<application", `${queriesBlock}    <application`);
             }
 
