@@ -425,3 +425,68 @@ test('canPlayLinkInApp and extended embed parsers handle timestamps, Vimeo, Spot
   );
 });
 
+test('attachmentToNativeMediaEntry maps YouTube links and content:// media URIs accurately', async () => {
+  const { attachmentToNativeMediaEntry } = await import('./nativeAndroidBridge');
+
+  const ytEntry = attachmentToNativeMediaEntry({
+    id: 'm1',
+    name: 'Motivation Clip',
+    type: 'text/uri-list',
+    size: 0,
+    dataUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    externalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    kind: 'link',
+    platform: 'youtube',
+    createdAt: '2026-12-08T00:00:00Z',
+  });
+  assert.deepEqual(ytEntry, {
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    kind: 'youtube',
+    title: 'Motivation Clip',
+  });
+
+  const safVideoEntry = attachmentToNativeMediaEntry({
+    id: 'm2',
+    name: 'coach.mp4',
+    type: 'video/mp4',
+    size: 0,
+    dataUrl: 'content://com.android.providers.media.documents/document/video%3A42',
+    kind: 'file',
+    createdAt: '2026-12-08T00:00:00Z',
+  });
+  assert.deepEqual(safVideoEntry, {
+    url: 'content://com.android.providers.media.documents/document/video%3A42',
+    kind: 'video',
+    title: 'coach.mp4',
+  });
+
+  const safAudioEntry = attachmentToNativeMediaEntry({
+    id: 'm3',
+    name: 'bell.mp3',
+    type: 'audio/mpeg',
+    size: 0,
+    dataUrl: 'content://com.android.providers.media.documents/document/audio%3A12',
+    kind: 'file',
+    createdAt: '2026-12-08T00:00:00Z',
+  });
+  assert.deepEqual(safAudioEntry, {
+    url: 'content://com.android.providers.media.documents/document/audio%3A12',
+    kind: 'audio',
+    title: 'bell.mp3',
+  });
+
+  assert.equal(
+    attachmentToNativeMediaEntry({
+      id: 'm4',
+      name: 'unhydrated.mp4',
+      type: 'video/mp4',
+      size: 12000,
+      dataUrl: 'idb://m4',
+      kind: 'file',
+      createdAt: '2026-12-08T00:00:00Z',
+    }),
+    undefined
+  );
+});
+
+

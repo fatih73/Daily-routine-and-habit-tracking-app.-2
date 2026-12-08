@@ -94,6 +94,14 @@ import {
   openExternalUrlDirectly,
 } from './utils/socialLinks';
 import { hydrateAttachment } from './utils/mediaStore';
+import {
+  attachmentToNativeMediaEntry,
+  consumePendingNativeOutcomes,
+  isNativeAndroidBridgeAvailable,
+  NativeOutcomeActionEvent,
+  subscribeNativeOutcomeActions,
+  triggerNativeTestAlarm,
+} from './utils/nativeAndroidBridge';
 
 function pickNotificationPreviewImage(
   attachments: TaskItem['attachments'] | undefined
@@ -209,6 +217,11 @@ export function App() {
         {
           advanceTitle: t.notifications.systemNotificationAdvanceTitle,
           exactTitle: t.notifications.systemNotificationExactTitle,
+          successLabel: t.notifications.markDone,
+          failLabel: t.notifications.markFailed,
+          dismissLabel: t.notifications.dismiss,
+          channelName: t.notifications.channelRemindersName,
+          channelDesc: t.notifications.channelRemindersDesc,
         }
       ).then((count) => {
         if (active) setNativeScheduledCount(count);
@@ -940,6 +953,42 @@ export function App() {
       },
     });
 
+    const applyNativeOutcomeEvent = (ev: NativeOutcomeActionEvent) => {
+      if (!ev.taskId) return;
+      const dateStr = ev.dateStr || formatDateKey(new Date());
+      if (ev.alertId) {
+        setActiveAlerts((prev) => prev.filter((a) => a.id !== ev.alertId));
+      }
+      setTasks((prev) =>
+        prev.map((task) => {
+          if (task.id !== ev.taskId) return task;
+          if (ev.subtaskId) {
+            return setSubtaskOutcome(task, dateStr, ev.subtaskId, ev.outcome);
+          }
+          if (ev.slotId) {
+            return setSlotOutcome(task, dateStr, ev.slotId, ev.outcome);
+          }
+          return setWholeTaskOutcome(task, dateStr, ev.outcome);
+        })
+      );
+    };
+
+    const syncPendingNative = () => {
+      if (!isNativeAndroidBridgeAvailable()) return;
+      void consumePendingNativeOutcomes().then((events) => {
+        events.forEach(applyNativeOutcomeEvent);
+      });
+    };
+
+    syncPendingNative();
+    const unsubNativeOutcome = subscribeNativeOutcomeActions(applyNativeOutcomeEvent);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncPendingNative();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       const onSwMessage = (event: MessageEvent) => {
         const msg = event.data;
@@ -964,11 +1013,15 @@ export function App() {
 
       return () => {
         unsubNative();
+        unsubNativeOutcome();
+        document.removeEventListener('visibilitychange', onVisibility);
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       };
     }
     return () => {
       unsubNative();
+      unsubNativeOutcome();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [
     handleSetSlotOutcome,
@@ -1064,6 +1117,47 @@ export function App() {
     setActiveAlerts((prev) => [...prev, previewAlert]);
 
     if (preferences.notificationsEnabled) {
+      const titleText =
+        kind === 'advance'
+          ? t.notifications.systemNotificationAdvanceTitle(
+              mins,
+              previewAlert.taskTitle
+            )
+          : t.notifications.systemNotificationExactTitle(previewAlert.taskTitle);
+      const bodyText = `${formatTime12h(previewAlert.slotTime)}${
+        previewAlert.slotLabel ? ` · ${previewAlert.slotLabel}` : ''
+      }`;
+
+      if (isNativeAndroidBridgeAvailable()) {
+        const successMedia = sample
+          ? attachmentToNativeMediaEntry(
+              collectNotificationMedia(sample, 'completed', {
+                dateKey: previewAlert.dateStr,
+                slotId: slot?.id,
+              })[0]
+            )
+          : undefined;
+        const failMedia = sample
+          ? attachmentToNativeMediaEntry(
+              collectNotificationMedia(sample, 'failed', {
+                dateKey: previewAlert.dateStr,
+                slotId: slot?.id,
+              })[0]
+            )
+          : undefined;
+        void triggerNativeTestAlarm({
+          alertId: previewAlert.id,
+          taskId: previewAlert.taskId,
+          slotId: previewAlert.slotId,
+          dateStr: previewAlert.dateStr,
+          title: titleText,
+          body: bodyText,
+          successMedia,
+          failMedia,
+        });
+        return;
+      }
+
       const samplePool = sample
         ? gatherSlotAndTaskMedia(sample, {
             dateKey: previewAlert.dateStr,
@@ -1071,16 +1165,8 @@ export function App() {
           })
         : [];
       void dispatchSystemNotification({
-        title:
-          kind === 'advance'
-            ? t.notifications.systemNotificationAdvanceTitle(
-                mins,
-                previewAlert.taskTitle
-              )
-            : t.notifications.systemNotificationExactTitle(previewAlert.taskTitle),
-        body: `${formatTime12h(previewAlert.slotTime)}${
-          previewAlert.slotLabel ? ` · ${previewAlert.slotLabel}` : ''
-        }`,
+        title: titleText,
+        body: bodyText,
         tag: previewAlert.id,
         image: pickNotificationPreviewImage(samplePool),
         actions: [

@@ -37,28 +37,103 @@ jobs:
           cp public/pwa-192x192.png android/app/src/main/res/drawable/ic_stat_cadence.png
           npx cap sync android
 
-      - name: Android bildirim izinlerini ekle
+      - name: Kotlin dosyalarini ve Android izinlerini ekle
         run: |
+          rm -f android/app/src/main/java/com/jir/rutin/MainActivity.java
+          mkdir -p android/app/src/main/java/com/jir/rutin
+          cp -f android-native/app/src/main/java/com/jir/rutin/*.kt android/app/src/main/java/com/jir/rutin/
+
           node -e '
             const fs = require("fs");
+
+            // 1. Configure Kotlin (safe for both AGP 9 built-in Kotlin and AGP 8) & Media3 ExoPlayer
+            const rootGradlePath = "android/build.gradle";
+            let rootGradle = fs.readFileSync(rootGradlePath, "utf8");
+            const isAgp9 = /com\.android\.tools\.build:gradle:9\./.test(rootGradle);
+            if (!isAgp9 && !rootGradle.includes("kotlin-gradle-plugin")) {
+              rootGradle = rootGradle.replace(
+                /dependencies\s*\{/,
+                `dependencies {\n        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"`
+              );
+              fs.writeFileSync(rootGradlePath, rootGradle, "utf8");
+            }
+
+            const appGradlePath = "android/app/build.gradle";
+            let appGradle = fs.readFileSync(appGradlePath, "utf8");
+            if (!isAgp9 && !appGradle.includes("kotlin.android") && !appGradle.includes("kotlin-android")) {
+              appGradle = appGradle.replace(
+                "apply plugin: \x27com.android.application\x27",
+                "apply plugin: \x27com.android.application\x27\nif (project.extensions.findByName(\x27kotlin\x27) == null) {\n    apply plugin: \x27org.jetbrains.kotlin.android\x27\n}"
+              );
+            }
+            if (!appGradle.includes("media3-exoplayer")) {
+              appGradle = appGradle.replace(
+                /dependencies\s*\{/,
+                `dependencies {\n    implementation "androidx.media3:media3-exoplayer:1.5.1"\n    implementation "androidx.media3:media3-ui:1.5.1"`
+              );
+            }
+            fs.writeFileSync(appGradlePath, appGradle, "utf8");
+
+            // 2. Patch AndroidManifest.xml with required permissions, services, and receivers
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(manifestPath, "utf8");
             const permissions = [
+              "android.permission.INTERNET",
               "android.permission.POST_NOTIFICATIONS",
+              "android.permission.SYSTEM_ALERT_WINDOW",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
               "android.permission.SCHEDULE_EXACT_ALARM",
               "android.permission.USE_EXACT_ALARM",
               "android.permission.RECEIVE_BOOT_COMPLETED",
               "android.permission.WAKE_LOCK",
               "android.permission.VIBRATE"
             ];
-            const missing = permissions
+            const missingPerms = permissions
               .filter((p) => !xml.includes(p))
               .map((p) => `    <uses-permission android:name="${p}" />`);
-            if (missing.length > 0) {
-              xml = xml.replace("<application", `${missing.join("\n")}\n\n    <application`);
-              fs.writeFileSync(manifestPath, xml, "utf8");
-              console.log("Added permissions:", missing.length);
+            if (missingPerms.length > 0) {
+              xml = xml.replace("<application", `${missingPerms.join("\n")}\n\n    <application`);
             }
+
+            if (!xml.includes("HabitAudioAlarmService")) {
+              const nativeComponents = `
+        <service
+            android:name=".HabitAudioAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".FloatingOutcomeOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".HabitNotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jir.rutin.ACTION_HABIT_SUCCESS" />
+                <action android:name="com.jir.rutin.ACTION_HABIT_FAIL" />
+                <action android:name="com.jir.rutin.ACTION_HABIT_DISMISS" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".HabitAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootCompletedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>`;
+              xml = xml.replace("</application>", `${nativeComponents}\n    </application>`);
+            }
+            fs.writeFileSync(manifestPath, xml, "utf8");
 
             const stringsPath = "android/app/src/main/res/values/strings.xml";
             if (fs.existsSync(stringsPath)) {

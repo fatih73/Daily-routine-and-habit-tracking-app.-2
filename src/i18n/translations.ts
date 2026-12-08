@@ -183,6 +183,7 @@ export interface Translations {
   media: {
     attachments: string;
     attachBtn: string;
+    pickDeviceMediaBtn: string;
     addLinkBtn: string;
     linkUrlPlaceholder: string;
     linkTitlePlaceholder: string;
@@ -249,6 +250,16 @@ export interface Translations {
     previewExactReminder: string;
     previewAdvanceReminder: string;
     openNotificationScreen: string;
+    customAlarmTitle: string;
+    customAlarmHint: string;
+    customAlarmSelect: string;
+    customAlarmClear: string;
+    customAlarmDefault: string;
+    overlayPermissionLabel: string;
+    overlayPermissionGranted: string;
+    overlayPermissionMissing: string;
+    overlayPermissionGrant: string;
+    overlayPermissionHint: string;
     restoreSampleData: string;
     installApp: string;
     installOnIos: string;
@@ -479,6 +490,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Attachments',
       attachBtn: 'Attach Media / File',
+      pickDeviceMediaBtn: 'Pick Device Video/Audio',
       addLinkBtn: 'Add Link',
       linkUrlPlaceholder: 'Paste YouTube, TikTok, Instagram, X link...',
       linkTitlePlaceholder: 'Optional title...',
@@ -546,6 +558,16 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       previewExactReminder: 'Test Exact Reminder',
       previewAdvanceReminder: 'Test Advance Reminder',
       openNotificationScreen: 'Open Notification Screen',
+      customAlarmTitle: 'Looping Notification Sound',
+      customAlarmHint: 'Select a custom audio file from device storage to loop until Success, Fail, or Dismiss',
+      customAlarmSelect: 'Select Audio File',
+      customAlarmClear: 'Use Default',
+      customAlarmDefault: 'Default system alarm sound',
+      overlayPermissionLabel: 'Floating Overlay Window',
+      overlayPermissionGranted: 'Overlay Allowed',
+      overlayPermissionMissing: 'Permission Needed',
+      overlayPermissionGrant: 'Allow Overlay',
+      overlayPermissionHint: 'Allows outcome video/YouTube playback in a draggable floating window from notifications',
       restoreSampleData: 'Restore sample data',
       installApp: 'Install App',
       installOnIos: 'Install on iOS',
@@ -809,6 +831,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Ekler',
       attachBtn: 'Medya / Dosya Ekle',
+      pickDeviceMediaBtn: 'Cihazdan Video/Ses Seç',
       addLinkBtn: 'Bağlantı Ekle',
       linkUrlPlaceholder: 'YouTube, TikTok, Instagram, X bağlantısı yapıştırın...',
       linkTitlePlaceholder: 'İsteğe bağlı başlık...',
@@ -876,6 +899,16 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       previewExactReminder: 'Tam Saat Bildirimini Test Et',
       previewAdvanceReminder: 'Önceden Bildirimi Test Et',
       openNotificationScreen: 'Bildirim Ekranını Aç',
+      customAlarmTitle: 'Döngülü Bildirim Sesi',
+      customAlarmHint: 'Başarılı, Başarısız veya Kapat seçilene kadar çalacak özel bir ses dosyası seçin',
+      customAlarmSelect: 'Ses Dosyası Seç',
+      customAlarmClear: 'Varsayılanı Kullan',
+      customAlarmDefault: 'Varsayılan sistem alarm sesi',
+      overlayPermissionLabel: 'Yüzen Pencere İzni (Ekran Üstü)',
+      overlayPermissionGranted: 'İzin Verildi',
+      overlayPermissionMissing: 'İzin Gerekli',
+      overlayPermissionGrant: 'İzin Ver',
+      overlayPermissionHint: 'Bildirimlerden sonra video/YouTube medyasını sürüklenebilir yüzen pencerede oynatır',
       restoreSampleData: 'Örnek verileri geri yükle',
       installApp: 'Uygulamayı Yükle',
       installOnIos: "iOS'a Yükle",
@@ -1139,6 +1172,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     media: {
       attachments: 'Pêvek',
       attachBtn: 'Medya / Pel Lê Zêde Bike',
+      pickDeviceMediaBtn: 'Ji Cîhazê Vîdyo/Deng Hilbijêre',
       addLinkBtn: 'Lînk Lê Zêde Bike',
       linkUrlPlaceholder: 'Lînka YouTube, TikTok, Instagram, X pêve bike...',
       linkTitlePlaceholder: 'Sernavê vebijarkî...',
@@ -1206,6 +1240,16 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
       previewExactReminder: 'Bîranîna Wextê Rast Biceribîne',
       previewAdvanceReminder: 'Bîranîna Pêşwext Biceribîne',
       openNotificationScreen: 'Ekrana Agahdariyê Veke',
+      customAlarmTitle: 'Dengê Agahdariya Dubarekirî',
+      customAlarmHint: 'Pelekî dengê taybet ji cîhazê hilbijêre ku heta Serkeftî, Biserneket an Bigire biçe berdewam lêde',
+      customAlarmSelect: 'Pelê Deng Hilbijêre',
+      customAlarmClear: 'Standard Bi Kar Bîne',
+      customAlarmDefault: 'Dengê alarmê yê standard',
+      overlayPermissionLabel: 'Destûra Pencereya Şemitok (Ser Ekranê)',
+      overlayPermissionGranted: 'Destûr Hate Dayîn',
+      overlayPermissionMissing: 'Destûr Pêwîst e',
+      overlayPermissionGrant: 'Destûrê Bide',
+      overlayPermissionHint: 'Piştî agahdariyan vîdyo/YouTube di pencereyeke şemitok de dide lîstin',
       restoreSampleData: 'Daneyên mînak vegerîne',
       installApp: 'Sepanê Saz Bike',
       installOnIos: 'Li ser iOS Saz Bike',

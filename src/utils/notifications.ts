@@ -12,6 +12,12 @@ import {
   getSubtaskStatus,
   isTaskScheduledForDate,
 } from './scheduler';
+import {
+  checkNativePermissionsStatus,
+  isNativeAndroidBridgeAvailable,
+  requestNativeNotificationPermission,
+  syncNativeHabitAlarms,
+} from './nativeAndroidBridge';
 
 export type SystemNotificationState =
   | 'granted'
@@ -54,6 +60,11 @@ export interface NativeInitLabels {
 export interface NativeScheduleLabels {
   advanceTitle: (minutes: number, taskTitle: string) => string;
   exactTitle: (taskTitle: string) => string;
+  successLabel?: string;
+  failLabel?: string;
+  dismissLabel?: string;
+  channelName?: string;
+  channelDesc?: string;
 }
 
 export function isNativeAndroidPlatform(): boolean {
@@ -164,6 +175,12 @@ export function getSystemNotificationState(): SystemNotificationState {
 }
 
 export async function refreshSystemNotificationState(): Promise<SystemNotificationState> {
+  if (isNativeAndroidBridgeAvailable()) {
+    const status = await checkNativePermissionsStatus();
+    if (status) {
+      return status.notificationsGranted ? 'granted' : 'default';
+    }
+  }
   if (isNativeCapacitorPlatform()) {
     try {
       const status = await LocalNotifications.checkPermissions();
@@ -199,6 +216,12 @@ export async function openExactAlarmSettings(): Promise<void> {
 }
 
 export async function requestSystemNotificationPermission(): Promise<SystemNotificationState> {
+  if (isNativeAndroidBridgeAvailable()) {
+    const status = await requestNativeNotificationPermission();
+    if (status) {
+      return status.notificationsGranted ? 'granted' : 'denied';
+    }
+  }
   if (isNativeCapacitorPlatform()) {
     try {
       const current = await LocalNotifications.checkPermissions();
@@ -342,6 +365,21 @@ export async function syncNativeScheduledNotifications(
   labels: NativeScheduleLabels
 ): Promise<number> {
   if (!isNativeCapacitorPlatform()) return 0;
+
+  if (isNativeAndroidBridgeAvailable()) {
+    const status = await checkNativePermissionsStatus();
+    if (status && !status.notificationsGranted) return 0;
+    await clearAllNativePendingNotifications();
+    return syncNativeHabitAlarms(tasks, globalAdvanceMinutes, {
+      successLabel: labels.successLabel ?? 'Success',
+      failLabel: labels.failLabel ?? 'Fail',
+      dismissLabel: labels.dismissLabel ?? 'Dismiss',
+      channelName: labels.channelName ?? 'Habit Reminders',
+      channelDesc: labels.channelDesc ?? 'Persistent looping reminders',
+      advanceTitle: labels.advanceTitle,
+      exactTitle: labels.exactTitle,
+    });
+  }
 
   try {
     const perms = await LocalNotifications.checkPermissions();

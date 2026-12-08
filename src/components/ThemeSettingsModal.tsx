@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bell,
   Check,
   Globe,
+  Layers,
   Moon,
+  Music,
   RotateCcw,
   ShieldCheck,
   Sun,
@@ -24,6 +26,16 @@ import {
   requestSystemNotificationPermission,
   SystemNotificationState,
 } from '../utils/notifications';
+import {
+  checkNativePermissionsStatus,
+  clearCustomAlarmSoundNative,
+  getCustomAlarmSoundNative,
+  isNativeAndroidBridgeAvailable,
+  pickCustomAlarmSoundNative,
+  requestNativeOverlayPermission,
+} from '../utils/nativeAndroidBridge';
+import { saveMediaBlob } from '../utils/mediaStore';
+import { readFileAsDataUrl } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ThemeSettingsModalProps {
@@ -63,6 +75,8 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
   );
   const [exactAlarmState, setExactAlarmState] =
     useState<ExactAlarmState>('unsupported');
+  const [overlayGranted, setOverlayGranted] = useState<boolean | null>(null);
+  const webAudioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -73,6 +87,29 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
     void checkExactAlarmPermission().then((next) => {
       if (active) setExactAlarmState(next);
     });
+    if (isNativeAndroidBridgeAvailable()) {
+      void checkNativePermissionsStatus().then((status) => {
+        if (active && status) {
+          setOverlayGranted(status.overlayGranted);
+        }
+      });
+      void getCustomAlarmSoundNative().then((sound) => {
+        if (
+          active &&
+          sound.uri &&
+          (sound.uri !== preferences.customAlarmSoundUri ||
+            sound.name !== preferences.customAlarmSoundName)
+        ) {
+          onUpdatePreferences({
+            ...preferences,
+            customAlarmSoundUri: sound.uri,
+            customAlarmSoundName: sound.name || undefined,
+          });
+        }
+      });
+    } else {
+      setOverlayGranted(null);
+    }
     return () => {
       active = false;
     };
@@ -109,6 +146,64 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
         notificationsEnabled: true,
       });
     }
+  };
+
+  const handleRequestOverlayPermission = async () => {
+    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+    const next = await requestNativeOverlayPermission();
+    if (next) {
+      setOverlayGranted(next.overlayGranted);
+    }
+  };
+
+  const handleSelectCustomAudio = async () => {
+    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+    if (isNativeAndroidBridgeAvailable()) {
+      const picked = await pickCustomAlarmSoundNative();
+      if (!picked.cancelled && picked.uri) {
+        onUpdatePreferences({
+          ...preferences,
+          customAlarmSoundUri: picked.uri,
+          customAlarmSoundName: picked.name || 'Custom Audio',
+        });
+      }
+      return;
+    }
+    webAudioInputRef.current?.click();
+  };
+
+  const handleWebCustomAudioChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      await saveMediaBlob('custom_alarm_sound_v1', dataUrl);
+      onUpdatePreferences({
+        ...preferences,
+        customAlarmSoundUri: 'idb://custom_alarm_sound_v1',
+        customAlarmSoundName: file.name,
+      });
+    } catch {
+      // Ignore read errors
+    } finally {
+      if (webAudioInputRef.current) {
+        webAudioInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleClearCustomAudio = async () => {
+    playSubtleClick(preferences.soundEnabled, preferences.soundVolume);
+    if (isNativeAndroidBridgeAvailable()) {
+      await clearCustomAlarmSoundNative();
+    }
+    onUpdatePreferences({
+      ...preferences,
+      customAlarmSoundUri: undefined,
+      customAlarmSoundName: undefined,
+    });
   };
 
   const permissionStatusText =
@@ -438,11 +533,87 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                 </div>
               )}
 
+              {overlayGranted !== null && (
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800/80 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                      <Layers className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                      <span>{t.settings.overlayPermissionLabel}</span>
+                    </span>
+                    {overlayGranted ? (
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                        {t.settings.overlayPermissionGranted}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestOverlayPermission()}
+                        className="font-medium text-[var(--accent-strong)] dark:text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        {t.settings.overlayPermissionGrant}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.settings.overlayPermissionHint}
+                  </p>
+                </div>
+              )}
+
               {nativeScheduledCount > 0 && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                   {t.settings.nativeScheduleSummary(nativeScheduledCount)}
                 </p>
               )}
+            </div>
+
+            {/* Custom Looping Notification Sound */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <Music className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {t.settings.customAlarmTitle}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {t.settings.customAlarmHint}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate max-w-[200px]">
+                  {preferences.customAlarmSoundName || t.settings.customAlarmDefault}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    ref={webAudioInputRef}
+                    type="file"
+                    accept="audio/*"
+                    onChange={(e) => void handleWebCustomAudioChange(e)}
+                    className="hidden"
+                    aria-label={t.settings.customAlarmSelect}
+                  />
+                  {preferences.customAlarmSoundUri && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearCustomAudio()}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      {t.settings.customAlarmClear}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectCustomAudio()}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    {t.settings.customAlarmSelect}
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Advance Notice Minutes */}

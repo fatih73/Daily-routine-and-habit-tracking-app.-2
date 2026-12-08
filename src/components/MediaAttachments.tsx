@@ -13,6 +13,7 @@ import {
   Maximize2,
   Paperclip,
   Play,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -38,6 +39,10 @@ import {
   SocialLinkPlayer,
   SocialPlatformMark,
 } from './SocialLinkPlayer';
+import {
+  isNativeAndroidBridgeAvailable,
+  pickOutcomeMediaNative,
+} from '../utils/nativeAndroidBridge';
 
 interface MediaAttachmentsProps {
   attachments: MediaAttachment[];
@@ -391,6 +396,22 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
     setLinkComposerOpen(false);
   };
 
+  const handlePickNativeDeviceMedia = async () => {
+    setErrorMsg(null);
+    const picked = await pickOutcomeMediaNative();
+    if (picked.cancelled || !picked.uri) return;
+    onAdd({
+      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: picked.name || 'Device Media',
+      type: picked.mimeType || 'video/mp4',
+      size: 0,
+      dataUrl: picked.uri,
+      createdAt: new Date().toISOString(),
+      triggerOn: targetTriggerOn,
+      kind: 'file',
+    });
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
     const files = e.target.files;
@@ -530,6 +551,16 @@ export const MediaAttachments: React.FC<MediaAttachmentsProps> = ({
             <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{t.media.attachBtn}</span>
           </button>
+          {isNativeAndroidBridgeAvailable() && (
+            <button
+              type="button"
+              onClick={() => void handlePickNativeDeviceMedia()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.media.pickDeviceMediaBtn}</span>
+            </button>
+          )}
         </div>
       </div>
 

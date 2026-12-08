@@ -124,6 +124,8 @@ export interface AppPreferences {
   soundVolume: number; // 0.0 - 1.0
   notificationsEnabled: boolean;
   advanceReminderMinutes: number; // 0, 5, 10, 15, 30, 60
+  customAlarmSoundUri?: string;
+  customAlarmSoundName?: string;
 }
 
 export type ActiveView = 'today' | 'calendar' | 'routines';
