@@ -46,6 +46,7 @@ export interface FloatingMediaState {
   subtitle?: string;
   media: MediaAttachment[];
   initialMediaId?: string;
+  initialExpanded?: boolean;
 }
 
 interface FloatingMediaWindowProps {
@@ -89,6 +90,7 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
   useEffect(() => {
     if (!floatingState) return;
     setMinimized(false);
+    setExpanded(Boolean(floatingState.initialExpanded));
     setDragOffset({ x: 0, y: 0 });
     const list = floatingState.media.filter(isPlayableMediaUrl);
     if (floatingState.initialMediaId) {
@@ -105,7 +107,7 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
       : 0;
   const activeItem = playableMedia[safeIndex];
 
-  // Ensure HTML5 video/audio starts playing cleanly, falling back to muted autoplay if needed
+  // Ensure HTML5 video/audio starts unmuted cleanly, falling back only if browser blocks unmuted autoplay
   useEffect(() => {
     if (!activeItem || isLinkMedia(activeItem)) return;
     const el = isVideoMedia(activeItem)
@@ -115,6 +117,8 @@ export const FloatingMediaWindow: React.FC<FloatingMediaWindowProps> = ({
       : null;
     if (!el) return;
 
+    el.muted = false;
+    el.volume = 1;
     el.play().catch(() => {
       if (videoRef.current && isVideoMedia(activeItem)) {
         videoRef.current.muted = true;

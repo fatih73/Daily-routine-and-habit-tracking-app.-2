@@ -475,6 +475,23 @@ test('attachmentToNativeMediaEntry maps YouTube links and content:// media URIs 
     title: 'bell.mp3',
   });
 
+  const igLinkEntry = attachmentToNativeMediaEntry({
+    id: 'm5',
+    name: 'Instagram Reel',
+    type: 'link/instagram',
+    size: 0,
+    dataUrl: 'https://www.instagram.com/reel/Cx12345AbCd/',
+    externalUrl: 'https://www.instagram.com/reel/Cx12345AbCd/',
+    kind: 'link',
+    platform: 'instagram',
+    createdAt: '2026-12-08T00:00:00Z',
+  });
+  assert.deepEqual(igLinkEntry, {
+    url: 'https://www.instagram.com/reel/Cx12345AbCd/',
+    kind: 'link',
+    title: 'Instagram Reel',
+  });
+
   assert.equal(
     attachmentToNativeMediaEntry({
       id: 'm4',

@@ -15,6 +15,7 @@ import {
   getExternalLinkUrl,
   getPlatformDisplayName,
   getSocialEmbedInfo,
+  openExternalUrlDirectly,
 } from '../utils/socialLinks';
 import { getTranslations } from '../i18n/translations';
 
@@ -69,6 +70,37 @@ export function getPlatformAccentClasses(platform: SocialLinkPlatform): string {
   }
 }
 
+function buildLiveEmbedUrl(
+  baseEmbedUrl: string,
+  platform: SocialLinkPlatform
+): string {
+  try {
+    const parsed = new URL(baseEmbedUrl);
+    if (platform === 'youtube') {
+      parsed.searchParams.set('autoplay', '1');
+      parsed.searchParams.set('mute', '0');
+      parsed.searchParams.set('fs', '1');
+      parsed.searchParams.set('playsinline', '1');
+      parsed.searchParams.set('enablejsapi', '1');
+      if (
+        typeof window !== 'undefined' &&
+        /^https?:\/\//i.test(window.location.origin)
+      ) {
+        parsed.searchParams.set('origin', window.location.origin);
+      }
+    } else if (platform === 'tiktok') {
+      parsed.searchParams.set('autoplay', '1');
+      parsed.searchParams.set('muted', '0');
+    } else if (parsed.hostname.includes('player.vimeo.com')) {
+      parsed.searchParams.set('autoplay', '1');
+      parsed.searchParams.set('muted', '0');
+    }
+    return parsed.toString();
+  } catch {
+    return baseEmbedUrl;
+  }
+}
+
 interface SocialLinkPlayerProps {
   attachment: MediaAttachment;
   language: AppLanguage;
@@ -89,12 +121,16 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
   const platformName = getPlatformDisplayName(info.platform);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const fallbackFiredRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!autoPlay) return;
     const mediaEl = videoRef.current ?? audioRef.current;
     if (!mediaEl) return;
 
+    mediaEl.muted = false;
+    mediaEl.volume = 1;
     mediaEl.play().catch(() => {
       if (videoRef.current) {
         videoRef.current.muted = true;
@@ -102,6 +138,71 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
       }
     });
   }, [attachment.id, autoPlay, info.directMediaKind]);
+
+  // Listen to YouTube IFrame postMessage events to ensure sound ON and auto-fallback on Error 152-4 / 150 / 101
+  useEffect(() => {
+    if (!info.embedUrl || info.platform !== 'youtube') return;
+
+    const sendYtCommand = (func: string, args: unknown[] = []) => {
+      const targetWin = iframeRef.current?.contentWindow;
+      if (!targetWin) return;
+      targetWin.postMessage(
+        JSON.stringify({ event: 'command', func, args }),
+        '*'
+      );
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (
+        typeof event.origin === 'string' &&
+        !event.origin.includes('youtube.com') &&
+        !event.origin.includes('youtube-nocookie.com')
+      ) {
+        return;
+      }
+      let payload: Record<string, unknown> | null = null;
+      try {
+        payload =
+          typeof event.data === 'string'
+            ? (JSON.parse(event.data) as Record<string, unknown>)
+            : (event.data as Record<string, unknown>);
+      } catch {
+        return;
+      }
+      if (!payload) return;
+
+      if (payload.event === 'onReady') {
+        sendYtCommand('unMute');
+        sendYtCommand('setVolume', [100]);
+        if (autoPlay) sendYtCommand('playVideo');
+      }
+
+      const infoObj =
+        typeof payload.info === 'object' && payload.info !== null
+          ? (payload.info as Record<string, unknown>)
+          : null;
+      const errCode =
+        payload.event === 'onError'
+          ? Number(payload.info)
+          : infoObj?.errorCode !== undefined
+          ? Number(infoObj.errorCode)
+          : null;
+
+      if (
+        errCode !== null &&
+        [2, 5, 100, 101, 150, 152, 153].includes(errCode) &&
+        fallbackFiredRef.current !== attachment.id
+      ) {
+        fallbackFiredRef.current = attachment.id;
+        openExternalUrlDirectly(info.originalUrl);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+    };
+  }, [attachment.id, autoPlay, info.embedUrl, info.originalUrl, info.platform]);
 
   if (info.directMediaKind === 'image') {
     return (
@@ -111,7 +212,7 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
           src={info.originalUrl}
           alt={attachment.name}
           referrerPolicy="no-referrer"
-          className={`w-full object-contain ${expanded ? 'max-h-[55vh]' : 'max-h-64'}`}
+          className={`w-full object-contain ${expanded ? 'max-h-[68vh]' : 'max-h-64'}`}
         />
       </div>
     );
@@ -126,7 +227,7 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
         controls
         autoPlay={autoPlay}
         playsInline
-        className={`w-full bg-black ${expanded ? 'max-h-[55vh]' : 'max-h-64'}`}
+        className={`w-full bg-black ${expanded ? 'max-h-[68vh]' : 'max-h-64'}`}
       />
     );
   }
@@ -160,24 +261,54 @@ export const SocialLinkPlayer: React.FC<SocialLinkPlayerProps> = ({
   }
 
   if (info.embedUrl) {
+    const liveEmbedUrl = buildLiveEmbedUrl(info.embedUrl, info.platform);
     const heightClass = info.isVerticalEmbed
       ? expanded
-        ? 'h-[420px]'
+        ? 'h-[62vh] max-h-[540px] min-h-[340px]'
         : 'h-[310px]'
       : expanded
-      ? 'h-[360px]'
+      ? 'h-[54vh] max-h-[460px] min-h-[280px]'
       : 'h-[230px]';
 
     return (
       <div className="bg-slate-950 flex flex-col">
         <div className={`w-full ${heightClass} bg-black relative`}>
           <iframe
+            ref={iframeRef}
             key={`${attachment.id}-${autoPlay ? 'play' : 'idle'}`}
-            src={info.embedUrl}
+            src={liveEmbedUrl}
             title={attachment.name}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => {
+              if (info.platform === 'youtube' && iframeRef.current?.contentWindow) {
+                iframeRef.current.contentWindow.postMessage(
+                  JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+                  '*'
+                );
+                iframeRef.current.contentWindow.postMessage(
+                  JSON.stringify({ event: 'command', func: 'unMute', args: [] }),
+                  '*'
+                );
+                iframeRef.current.contentWindow.postMessage(
+                  JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }),
+                  '*'
+                );
+                if (autoPlay) {
+                  iframeRef.current.contentWindow.postMessage(
+                    JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+                    '*'
+                  );
+                }
+              }
+            }}
+            onError={() => {
+              if (fallbackFiredRef.current !== attachment.id) {
+                fallbackFiredRef.current = attachment.id;
+                openExternalUrlDirectly(info.originalUrl);
+              }
+            }}
             className="w-full h-full border-0"
           />
         </div>

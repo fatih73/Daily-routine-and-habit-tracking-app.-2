@@ -12,38 +12,53 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Base64
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.regex.Pattern
 
 class FloatingOutcomeOverlayService : Service() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var exoPlayer: ExoPlayer? = null
     private var webView: WebView? = null
     private var tempMediaFile: File? = null
+    private var fallbackTriggered = false
+    private var isFullExpanded = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,6 +84,8 @@ class FloatingOutcomeOverlayService : Service() {
             return START_NOT_STICKY
         }
 
+        fallbackTriggered = false
+        isFullExpanded = false
         startForegroundNotification(habitTitle, outcome)
         showOverlayWindow(habitTitle, outcome, mediaUrl, mediaKind, mediaTitle)
 
@@ -125,6 +142,15 @@ class FloatingOutcomeOverlayService : Service() {
         }
     }
 
+    private fun triggerExternalFallback(rawUrl: String) {
+        mainHandler.post {
+            if (fallbackTriggered) return@post
+            fallbackTriggered = true
+            OutcomeMediaLauncher.openInNativeAppOrBrowser(this@FloatingOutcomeOverlayService, rawUrl)
+            stopSelf()
+        }
+    }
+
     private fun showOverlayWindow(
         habitTitle: String,
         outcome: String,
@@ -141,7 +167,19 @@ class FloatingOutcomeOverlayService : Service() {
         fun dp(value: Int): Int = (value * density).toInt()
 
         val screenWidth = resources.displayMetrics.widthPixels
-        val windowWidth = minOf(dp(336), (screenWidth * 0.9f).toInt())
+        val screenHeight = resources.displayMetrics.heightPixels
+
+        val isAudioOnly = mediaKind == "audio" &&
+            !OutcomeMediaLauncher.isWebLink(mediaUrl)
+
+        val compactWidth = (screenWidth * 0.94f).toInt().coerceAtMost(dp(420))
+        val expandedWidth = (screenWidth * 0.98f).toInt()
+        val compactViewportHeight = if (isAudioOnly) {
+            dp(138)
+        } else {
+            minOf((screenHeight * 0.50f).toInt(), dp(360)).coerceAtLeast(dp(220))
+        }
+        val expandedViewportHeight = (screenHeight * 0.72f).toInt().coerceAtLeast(dp(300))
 
         val isSuccess = outcome == "completed"
         val labels = HabitNativePrefs.getLabels(this)
@@ -150,7 +188,7 @@ class FloatingOutcomeOverlayService : Service() {
         val headerBgColor = if (isSuccess) Color.parseColor("#0F1F1A") else Color.parseColor("#231117")
 
         val cardBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#0F172A"))
+            setColor(Color.parseColor("#020617"))
             cornerRadius = dp(16).toFloat()
             setStroke(dp(1), Color.parseColor("#334155"))
         }
@@ -167,7 +205,7 @@ class FloatingOutcomeOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(headerBgColor)
-            setPadding(dp(12), dp(10), dp(8), dp(10))
+            setPadding(dp(10), dp(8), dp(8), dp(8))
         }
 
         val badgeBg = GradientDrawable().apply {
@@ -192,78 +230,14 @@ class FloatingOutcomeOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val closeBtnBg = GradientDrawable().apply {
+        val btnBg = GradientDrawable().apply {
             setColor(Color.parseColor("#1E293B"))
             cornerRadius = dp(8).toFloat()
         }
-        val closeButton = TextView(this).apply {
-            text = "✕"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#E2E8F0"))
-            background = closeBtnBg
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            setOnClickListener {
-                stopSelf()
-            }
-        }
-
-        header.addView(badgeView)
-        header.addView(titleView)
-        header.addView(closeButton)
-        container.addView(
-            header,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        )
-
-        // Media Content Viewport
-        val isAudio = mediaKind == "audio"
-        val youTubeId = extractYouTubeVideoId(mediaUrl)
-        val viewportHeight = if (youTubeId == null && isAudio) dp(128) else dp(212)
 
         val playerContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
         }
-
-        if (youTubeId != null) {
-            val wv = createYouTubeWebView(youTubeId, extractYouTubeStartSeconds(mediaUrl))
-            webView = wv
-            playerContainer.addView(
-                wv,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-        } else {
-            val playerView = PlayerView(this).apply {
-                useController = true
-                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            }
-            val playableUri = resolvePlayableUri(mediaUrl)
-            val player = ExoPlayer.Builder(this).build().apply {
-                if (playableUri != null) {
-                    setMediaItem(MediaItem.fromUri(playableUri))
-                }
-                repeatMode = Player.REPEAT_MODE_OFF
-                playWhenReady = true
-                prepare()
-            }
-            exoPlayer = player
-            playerView.player = player
-            playerContainer.addView(
-                playerView,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-        }
-
-        container.addView(
-            playerContainer,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewportHeight)
-        )
 
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -273,16 +247,149 @@ class FloatingOutcomeOverlayService : Service() {
         }
 
         val params = WindowManager.LayoutParams(
-            windowWidth,
+            compactWidth,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = maxOf(0, (screenWidth - windowWidth) / 2)
-            y = dp(72)
+            x = maxOf(0, (screenWidth - compactWidth) / 2)
+            y = dp(48)
         }
+
+        val expandButton = TextView(this).apply {
+            text = "⤢"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#E2E8F0"))
+            background = btnBg
+            setPadding(dp(9), dp(3), dp(9), dp(3))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(6)
+            }
+            layoutParams = lp
+            setOnClickListener {
+                isFullExpanded = !isFullExpanded
+                text = if (isFullExpanded) "⤡" else "⤢"
+                val nextWidth = if (isFullExpanded) expandedWidth else compactWidth
+                val nextHeight = if (isFullExpanded) expandedViewportHeight else compactViewportHeight
+                params.width = nextWidth
+                params.x = maxOf(0, (screenWidth - nextWidth) / 2)
+                if (isFullExpanded) {
+                    params.y = dp(24)
+                }
+                playerContainer.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    nextHeight
+                )
+                runCatching { wm.updateViewLayout(container, params) }
+            }
+        }
+
+        val closeButton = TextView(this).apply {
+            text = "✕"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#E2E8F0"))
+            background = btnBg.constantState?.newDrawable()?.mutate() ?: btnBg
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            setOnClickListener {
+                stopSelf()
+            }
+        }
+
+        header.addView(badgeView)
+        header.addView(titleView)
+        header.addView(expandButton)
+        header.addView(closeButton)
+        container.addView(
+            header,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+
+        val youTubeId = extractYouTubeVideoId(mediaUrl)
+        val isWebLink = OutcomeMediaLauncher.isWebLink(mediaUrl)
+        val isDirectMedia = OutcomeMediaLauncher.isDirectMediaFileUrl(mediaUrl)
+
+        when {
+            youTubeId != null -> {
+                val wv = createYouTubeWebView(
+                    videoId = youTubeId,
+                    startSeconds = extractYouTubeStartSeconds(mediaUrl),
+                    originalUrl = mediaUrl
+                )
+                webView = wv
+                playerContainer.addView(
+                    wv,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            isWebLink && !isDirectMedia -> {
+                val wv = createGeneralLinkWebView(mediaUrl)
+                webView = wv
+                playerContainer.addView(
+                    wv,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            else -> {
+                val playerView = PlayerView(this).apply {
+                    useController = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                }
+                val playableUri = resolvePlayableUri(mediaUrl)
+                val player = ExoPlayer.Builder(this).build().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                            .setUsage(C.USAGE_MEDIA)
+                            .build(),
+                        true
+                    )
+                    volume = 1.0f
+                    addListener(object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (isWebLink) {
+                                triggerExternalFallback(mediaUrl)
+                            }
+                        }
+                    })
+                    if (playableUri != null) {
+                        setMediaItem(MediaItem.fromUri(playableUri))
+                    } else if (isWebLink) {
+                        triggerExternalFallback(mediaUrl)
+                    }
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    playWhenReady = true
+                    prepare()
+                }
+                exoPlayer = player
+                playerView.player = player
+                playerContainer.addView(
+                    playerView,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
+
+        container.addView(
+            playerContainer,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, compactViewportHeight)
+        )
 
         // Smooth Touch Dragging on the Overlay Header
         var initialX = 0
@@ -300,8 +407,9 @@ class FloatingOutcomeOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val maxX = maxOf(0, screenWidth - windowWidth)
-                    val maxY = maxOf(0, resources.displayMetrics.heightPixels - dp(160))
+                    val curWidth = params.width.coerceAtLeast(dp(200))
+                    val maxX = maxOf(0, screenWidth - curWidth)
+                    val maxY = maxOf(0, screenHeight - dp(160))
                     params.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceIn(0, maxX)
                     params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, maxY)
                     runCatching { wm.updateViewLayout(container, params) }
@@ -316,36 +424,262 @@ class FloatingOutcomeOverlayService : Service() {
         wm.addView(container, params)
     }
 
-    private fun createYouTubeWebView(videoId: String, startSeconds: Int): WebView {
+    private fun configureSharedWebSettings(webView: WebView) {
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+        cookies.setAcceptThirdPartyCookies(webView, true)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowContentAccess = true
+        }
+        webView.setBackgroundColor(Color.BLACK)
+        webView.webChromeClient = WebChromeClient()
+    }
+
+    private fun createYouTubeWebView(
+        videoId: String,
+        startSeconds: Int,
+        originalUrl: String
+    ): WebView {
+        val baseOrigin = "https://www.youtube.com"
         val startParam = if (startSeconds > 0) "&start=$startSeconds" else ""
-        val embedUrl = "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0$startParam"
+        val embedUrl =
+            "$baseOrigin/embed/$videoId?autoplay=1&mute=0&fs=1&playsinline=1&rel=0&enablejsapi=1&origin=$baseOrigin$startParam"
+
         val html = """
             <!doctype html>
             <html>
               <head>
-                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
                 <style>
-                  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
-                  iframe { width: 100%; height: 100%; border: 0; }
+                  html, body {
+                    margin: 0;
+                    padding: 0;
+                    width: 100%;
+                    height: 100%;
+                    background: #000;
+                    overflow: hidden;
+                  }
+                  iframe {
+                    position: fixed;
+                    inset: 0;
+                    width: 100%;
+                    height: 100%;
+                    border: 0;
+                  }
                 </style>
               </head>
               <body>
                 <iframe
+                  id="yt-player"
                   src="$embedUrl"
-                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                   allowfullscreen>
                 </iframe>
+                <script>
+                  (function () {
+                    var frame = document.getElementById('yt-player');
+                    function postCmd(func, args) {
+                      if (!frame || !frame.contentWindow) return;
+                      frame.contentWindow.postMessage(JSON.stringify({
+                        event: 'command',
+                        func: func,
+                        args: args || []
+                      }), '*');
+                    }
+                    function ensureUnmutedPlay() {
+                      if (!frame || !frame.contentWindow) return;
+                      frame.contentWindow.postMessage(JSON.stringify({
+                        event: 'listening',
+                        id: 1,
+                        channel: 'widget'
+                      }), '*');
+                      postCmd('unMute');
+                      postCmd('setVolume', [100]);
+                      postCmd('playVideo');
+                    }
+                    window.addEventListener('message', function (ev) {
+                      try {
+                        var data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+                        if (!data) return;
+                        if (data.event === 'onReady') {
+                          ensureUnmutedPlay();
+                        }
+                        if (data.event === 'onError' || (data.event === 'infoDelivery' && data.info && data.info.errorCode)) {
+                          var code = Number(data.event === 'onError' ? data.info : data.info.errorCode);
+                          if ([2, 5, 100, 101, 150, 152, 153].indexOf(code) !== -1) {
+                            if (window.OutcomeJsBridge && window.OutcomeJsBridge.reportError) {
+                              window.OutcomeJsBridge.reportError('yt_' + code);
+                            }
+                          }
+                        }
+                      } catch (e) {}
+                    });
+                    if (frame) {
+                      frame.addEventListener('load', function () {
+                        setTimeout(ensureUnmutedPlay, 250);
+                        setTimeout(ensureUnmutedPlay, 900);
+                      });
+                    }
+                  })();
+                </script>
               </body>
             </html>
         """.trimIndent()
 
         return WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webChromeClient = WebChromeClient()
-            loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+            configureSharedWebSettings(this)
+            addJavascriptInterface(
+                OutcomeJsBridge { triggerExternalFallback(originalUrl) },
+                "OutcomeJsBridge"
+            )
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        triggerExternalFallback(originalUrl)
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    val status = errorResponse?.statusCode ?: 0
+                    val reqUrl = request?.url?.toString().orEmpty()
+                    if (status >= 400 && (request?.isForMainFrame == true || reqUrl.contains("youtube.com/embed"))) {
+                        triggerExternalFallback(originalUrl)
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    triggerExternalFallback(originalUrl)
+                    return true
+                }
+            }
+            loadDataWithBaseURL(baseOrigin, html, "text/html", "utf-8", null)
+        }
+    }
+
+    private fun createGeneralLinkWebView(originalUrl: String): WebView {
+        val targetUrl = resolveEmbeddableSocialUrl(originalUrl) ?: originalUrl
+        return WebView(this).apply {
+            configureSharedWebSettings(this)
+            addJavascriptInterface(
+                OutcomeJsBridge { triggerExternalFallback(originalUrl) },
+                "OutcomeJsBridge"
+            )
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript(
+                        """
+                        (function() {
+                          try {
+                            var bodyText = (document.body && document.body.innerText) ? document.body.innerText.trim() : '';
+                            if (bodyText.indexOf('refused to connect') !== -1 || bodyText.indexOf('X-Frame-Options') !== -1) {
+                              if (window.OutcomeJsBridge) window.OutcomeJsBridge.reportError('blocked_frame');
+                              return;
+                            }
+                            var els = document.querySelectorAll('video, audio');
+                            for (var i = 0; i < els.length; i++) {
+                              els[i].muted = false;
+                              els[i].volume = 1.0;
+                              var p = els[i].play && els[i].play();
+                              if (p && p.catch) p.catch(function(){});
+                            }
+                          } catch (e) {}
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        triggerExternalFallback(originalUrl)
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    val status = errorResponse?.statusCode ?: 0
+                    if (request?.isForMainFrame == true && status >= 400) {
+                        triggerExternalFallback(originalUrl)
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    triggerExternalFallback(originalUrl)
+                    return true
+                }
+            }
+            loadUrl(targetUrl)
+        }
+    }
+
+    private fun resolveEmbeddableSocialUrl(rawUrl: String): String? {
+        val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return null
+        val host = parsed.host?.lowercase()?.removePrefix("www.") ?: return null
+        val path = parsed.path.orEmpty()
+
+        if (host == "tiktok.com" || host.endsWith(".tiktok.com")) {
+            val m = Pattern.compile("/(?:video|photo)/(\\d+)").matcher(path)
+            if (m.find()) {
+                return "https://www.tiktok.com/player/v1/${m.group(1)}?autoplay=1&muted=0&music_info=1"
+            }
+        }
+        if (host == "instagram.com" || host.endsWith(".instagram.com")) {
+            val m = Pattern.compile("/(?:share/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)").matcher(path)
+            if (m.find()) {
+                val kind = if (m.group(1) == "reels") "reel" else m.group(1)
+                return "https://www.instagram.com/$kind/${m.group(2)}/embed/captioned/"
+            }
+        }
+        if (host == "vimeo.com" || host.endsWith(".vimeo.com")) {
+            val m = Pattern.compile("/(\\d+)").matcher(path)
+            if (m.find()) {
+                return "https://player.vimeo.com/video/${m.group(1)}?autoplay=1&muted=0"
+            }
+        }
+        if (host == "open.spotify.com") {
+            val m = Pattern.compile("/(track|album|playlist|episode|show)/([A-Za-z0-9]+)").matcher(path)
+            if (m.find()) {
+                return "https://open.spotify.com/embed/${m.group(1)}/${m.group(2)}"
+            }
+        }
+        return null
+    }
+
+    private inner class OutcomeJsBridge(private val onError: () -> Unit) {
+        @JavascriptInterface
+        fun reportError(@Suppress("UNUSED_PARAMETER") reason: String?) {
+            onError()
         }
     }
 

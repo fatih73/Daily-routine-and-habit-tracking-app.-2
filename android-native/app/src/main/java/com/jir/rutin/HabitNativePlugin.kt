@@ -303,13 +303,6 @@ class HabitNativePlugin : Plugin() {
 
     @PluginMethod
     fun openFloatingOutcomeOverlay(call: PluginCall) {
-        if (!Settings.canDrawOverlays(context)) {
-            call.resolve(JSObject().apply {
-                put("opened", false)
-                put("reason", "overlay_permission_missing")
-            })
-            return
-        }
         val mediaUrl = call.getString("mediaUrl") ?: ""
         if (mediaUrl.isBlank()) {
             call.resolve(JSObject().apply {
@@ -319,15 +312,23 @@ class HabitNativePlugin : Plugin() {
             return
         }
 
-        val intent = Intent(context, FloatingOutcomeOverlayService::class.java).apply {
-            putExtra(FloatingOutcomeOverlayService.EXTRA_HABIT_TITLE, call.getString("habitTitle") ?: "Îro Dîsa")
-            putExtra(FloatingOutcomeOverlayService.EXTRA_OUTCOME, call.getString("outcome") ?: "completed")
-            putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_URL, mediaUrl)
-            putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_KIND, call.getString("mediaKind") ?: "video")
-            putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_TITLE, call.getString("mediaTitle") ?: "")
-        }
-        ContextCompat.startForegroundService(context, intent)
-        call.resolve(JSObject().apply { put("opened", true) })
+        val entry = OutcomeMediaEntry(
+            url = mediaUrl,
+            kind = call.getString("mediaKind") ?: "video",
+            title = call.getString("mediaTitle") ?: ""
+        )
+        val launched = OutcomeMediaLauncher.launchOutcomeMedia(
+            context = context,
+            habitTitle = call.getString("habitTitle") ?: "Îro Dîsa",
+            outcome = call.getString("outcome") ?: "completed",
+            media = entry
+        )
+        call.resolve(JSObject().apply {
+            put("opened", launched)
+            if (!launched && !Settings.canDrawOverlays(context)) {
+                put("reason", "overlay_permission_missing")
+            }
+        })
     }
 
     @PluginMethod

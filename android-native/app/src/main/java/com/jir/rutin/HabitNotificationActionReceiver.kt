@@ -89,24 +89,12 @@ class HabitNotificationActionReceiver : BroadcastReceiver() {
         }
 
         if (resolvedMedia != null && resolvedMedia.url.isNotBlank()) {
-            if (Settings.canDrawOverlays(context)) {
-                val overlayIntent = Intent(context, FloatingOutcomeOverlayService::class.java).apply {
-                    putExtra(FloatingOutcomeOverlayService.EXTRA_HABIT_TITLE, habitTitle)
-                    putExtra(FloatingOutcomeOverlayService.EXTRA_OUTCOME, outcome)
-                    putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_URL, resolvedMedia.url)
-                    putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_KIND, resolvedMedia.kind)
-                    putExtra(FloatingOutcomeOverlayService.EXTRA_MEDIA_TITLE, resolvedMedia.title)
-                }
-                ContextCompat.startForegroundService(context, overlayIntent)
-            } else {
-                // If overlay permission wasn't granted yet, open MainActivity so app plays media / guides user
-                val fallbackAppIntent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(HabitAudioAlarmService.EXTRA_TASK_ID, taskId)
-                    putExtra(EXTRA_OUTCOME_VALUE, outcome)
-                }
-                context.startActivity(fallbackAppIntent)
-            }
+            OutcomeMediaLauncher.launchOutcomeMedia(
+                context = context,
+                habitTitle = habitTitle,
+                outcome = outcome,
+                media = resolvedMedia
+            )
         }
     }
 

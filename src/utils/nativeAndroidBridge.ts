@@ -18,7 +18,7 @@ export interface NativePermissionsStatus {
 
 export interface NativeOutcomeMediaEntry {
   url: string;
-  kind: 'video' | 'audio' | 'youtube';
+  kind: 'video' | 'audio' | 'youtube' | 'link';
   title: string;
 }
 
@@ -124,10 +124,24 @@ export function attachmentToNativeMediaEntry(
   if (!rawUrl || rawUrl.startsWith('idb://')) return undefined;
 
   const isYouTube = /(?:youtube\.com|youtu\.be)/i.test(rawUrl);
+  const isDirectAudio =
+    att.type.startsWith('audio/') ||
+    /\.(mp3|wav|ogg|m4a|aac|flac)(?:$|[?#])/i.test(rawUrl);
+  const isDirectVideo =
+    /\.(mp4|webm|mov|m4v)(?:$|[?#])/i.test(rawUrl);
+  const isExternalLink =
+    att.kind === 'link' ||
+    Boolean(att.externalUrl) ||
+    att.type === 'text/uri-list' ||
+    att.type.startsWith('link/') ||
+    (/^https?:\/\//i.test(rawUrl) && !isDirectAudio && !isDirectVideo);
+
   const kind: NativeOutcomeMediaEntry['kind'] = isYouTube
     ? 'youtube'
-    : att.type.startsWith('audio/')
+    : isDirectAudio
     ? 'audio'
+    : isExternalLink
+    ? 'link'
     : 'video';
 
   return {

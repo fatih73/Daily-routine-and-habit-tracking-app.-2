@@ -99,6 +99,8 @@ import {
   consumePendingNativeOutcomes,
   isNativeAndroidBridgeAvailable,
   NativeOutcomeActionEvent,
+  openNativeFloatingOverlay,
+  stopNativeAlarmSound,
   subscribeNativeOutcomeActions,
   triggerNativeTestAlarm,
 } from './utils/nativeAndroidBridge';
@@ -282,10 +284,7 @@ export function App() {
       const rawMedia = collectNotificationMedia(task, mode, options);
       if (rawMedia.length === 0) return;
 
-      const openWithMedia = (resolvedMedia: typeof rawMedia) => {
-        const playable = resolvedMedia.filter(isPlayableMediaUrl);
-        if (playable.length === 0) return;
-
+      const openWebFloatingOrFallback = (playable: typeof rawMedia) => {
         const primary =
           (options?.preferredMediaId
             ? playable.find((m) => m.id === options.preferredMediaId)
@@ -302,11 +301,6 @@ export function App() {
           return;
         }
 
-        if (source === 'notification') {
-          setNotificationScreenOpen(false);
-          setNotificationOutcomePreview(null);
-        }
-
         setFloatingMedia({
           mode,
           taskId: task.id,
@@ -317,7 +311,44 @@ export function App() {
           subtitle: options?.subtitle,
           media: playable,
           initialMediaId: options?.preferredMediaId,
+          initialExpanded: source === 'notification',
         });
+      };
+
+      const openWithMedia = (resolvedMedia: typeof rawMedia) => {
+        const playable = resolvedMedia.filter(isPlayableMediaUrl);
+        if (playable.length === 0) return;
+
+        const primary =
+          (options?.preferredMediaId
+            ? playable.find((m) => m.id === options.preferredMediaId)
+            : undefined) ?? playable[0];
+
+        if (source === 'notification') {
+          setNotificationScreenOpen(false);
+          setNotificationOutcomePreview(null);
+        }
+
+        if (source === 'notification' && isNativeAndroidBridgeAvailable()) {
+          void stopNativeAlarmSound();
+          const nativeEntry = attachmentToNativeMediaEntry(primary);
+          if (nativeEntry) {
+            void openNativeFloatingOverlay({
+              habitTitle: task.title,
+              outcome: mode === 'failed' ? 'failed' : 'completed',
+              mediaUrl: nativeEntry.url,
+              mediaKind: nativeEntry.kind,
+              mediaTitle: nativeEntry.title,
+            }).then((opened) => {
+              if (!opened) {
+                openWebFloatingOrFallback(playable);
+              }
+            });
+            return;
+          }
+        }
+
+        openWebFloatingOrFallback(playable);
       };
 
       const hasPendingIdb = rawMedia.some((att) =>
@@ -331,20 +362,14 @@ export function App() {
         void Promise.all(rawMedia.map(hydrateAttachment)).then((hydrated) => {
           const hydratedPlayable = hydrated.filter(isPlayableMediaUrl);
           if (hydratedPlayable.length === 0) return;
+          if (readyNow.length === 0) {
+            openWithMedia(hydratedPlayable);
+            return;
+          }
           setFloatingMedia((prev) =>
             prev && prev.taskId === task.id && prev.mode === mode
               ? { ...prev, media: hydratedPlayable }
-              : {
-                  mode,
-                  taskId: task.id,
-                  slotId: options?.slotId,
-                  subtaskId: options?.subtaskId,
-                  dateStr: options?.dateKey,
-                  taskTitle: task.title,
-                  subtitle: options?.subtitle,
-                  media: hydratedPlayable,
-                  initialMediaId: options?.preferredMediaId,
-                }
+              : prev
           );
         });
         return;

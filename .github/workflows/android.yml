@@ -96,6 +96,22 @@ jobs:
               xml = xml.replace("<application", `${missingPerms.join("\n")}\n\n    <application`);
             }
 
+            if (!xml.includes("<queries>")) {
+              const queriesBlock = `    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>\n\n`;
+              xml = xml.replace("<application", `${queriesBlock}    <application`);
+            }
+
             if (!xml.includes("HabitAudioAlarmService")) {
               const nativeComponents = `
             <service
