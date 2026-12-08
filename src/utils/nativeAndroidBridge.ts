@@ -87,12 +87,14 @@ interface HabitNativePluginInterface {
     failMediaTitle?: string;
   }): Promise<void>;
   stopAlarmSound(): Promise<void>;
+  isSilentMode(): Promise<{ silent: boolean }>;
   openFloatingOutcomeOverlay(options: {
     habitTitle: string;
     outcome: 'completed' | 'failed';
     mediaUrl: string;
     mediaKind: string;
     mediaTitle?: string;
+    respectSilent?: boolean;
   }): Promise<{ opened: boolean; reason?: string }>;
   consumePendingOutcomes(): Promise<{ outcomes: NativeOutcomeActionEvent[] }>;
   addListener(
@@ -501,19 +503,32 @@ export async function stopNativeAlarmSound(): Promise<void> {
   }
 }
 
+export async function isNativeSilentMode(): Promise<boolean> {
+  if (!isNativeAndroidBridgeAvailable()) return false;
+  try {
+    const res = await HabitNative.isSilentMode();
+    return Boolean(res.silent);
+  } catch {
+    return false;
+  }
+}
+
 export async function openNativeFloatingOverlay(options: {
   habitTitle: string;
   outcome: 'completed' | 'failed';
   mediaUrl: string;
   mediaKind: string;
   mediaTitle?: string;
-}): Promise<boolean> {
-  if (!isNativeAndroidBridgeAvailable()) return false;
+  respectSilent?: boolean;
+}): Promise<{ opened: boolean; reason?: string }> {
+  if (!isNativeAndroidBridgeAvailable()) {
+    return { opened: false, reason: 'unavailable' };
+  }
   try {
     const res = await HabitNative.openFloatingOutcomeOverlay(options);
-    return Boolean(res.opened);
+    return { opened: Boolean(res.opened), reason: res.reason };
   } catch {
-    return false;
+    return { opened: false, reason: 'error' };
   }
 }
 

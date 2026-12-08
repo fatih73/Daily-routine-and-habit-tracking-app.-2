@@ -1,6 +1,7 @@
 package com.jir.rutin
 
 import android.app.ActivityOptions
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,10 +53,16 @@ object OutcomeMediaLauncher {
     }
 
     /**
-     * Immediately opens and plays outcome media/links:
-     * 1. For web/social links: tries launching the installed native app in a floating freeform window.
-     * 2. Next, uses our unmuted full-screen TYPE_APPLICATION_OVERLAY floating window (ExoPlayer / WebView).
-     * 3. Falls back automatically to opening the link in its installed native app or web browser.
+     * Launches saved outcome media or external links immediately upon tapping Success / Fail:
+     * 1. For web/social links (YouTube, Instagram, X, TikTok, etc.):
+     *    - Checks if a dedicated non-browser native app is installed.
+     *    - If installed: tries freeform floating window first; if blocked/unsupported, opens
+     *      the native app directly in fullscreen immediately (NEVER loads in in-app WebView).
+     * 2. If NO native app is installed (or for local media / direct media URLs):
+     *    - Opens in floating TYPE_APPLICATION_OVERLAY (ExoPlayer for local/direct media,
+     *      unmuted full-screen WebView for web links).
+     * 3. If overlay permission is missing or WebView embedding fails:
+     *    - Falls back to opening directly in the device's web browser.
      */
     fun launchOutcomeMedia(
         context: Context,
@@ -69,14 +76,15 @@ object OutcomeMediaLauncher {
         val webLink = isWebLink(url)
         val directMedia = isDirectMediaFileUrl(url)
 
-        // 1. For external web/social links (non-direct-file URLs), try native app in freeform floating window first
+        // 1. Native App First for any external web/social link
         if (webLink && !directMedia) {
-            if (tryLaunchNativeAppFreeform(context, url)) {
+            if (launchInstalledNativeAppFirst(context, url)) {
                 return true
             }
         }
 
-        // 2. Try in-app TYPE_APPLICATION_OVERLAY floating player (unmuted, full-screen inside overlay)
+        // 2. Local media files, direct media URLs, or web links with NO native app installed:
+        //    play unmuted & full-screen inside TYPE_APPLICATION_OVERLAY
         if (Settings.canDrawOverlays(context)) {
             val overlayIntent = Intent(context, FloatingOutcomeOverlayService::class.java).apply {
                 putExtra(FloatingOutcomeOverlayService.EXTRA_HABIT_TITLE, habitTitle)
@@ -92,9 +100,9 @@ object OutcomeMediaLauncher {
             if (started) return true
         }
 
-        // 3. Fallback: open link directly in native app -> web browser (or local file / MainActivity)
+        // 3. Fallback: open link directly in browser (or local media via ACTION_VIEW)
         if (webLink) {
-            return openInNativeAppOrBrowser(context, url)
+            return openInBrowser(context, url)
         }
 
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
@@ -107,23 +115,85 @@ object OutcomeMediaLauncher {
         }.getOrDefault(false)
     }
 
-    fun tryLaunchNativeAppFreeform(context: Context, rawUrl: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
-        if (!supportsFreeformWindowing(context)) return false
-
+    /**
+     * Checks if a non-browser native app can handle [rawUrl].
+     * If found: tries freeform floating window first; if blocked by OS/device,
+     * immediately launches the native app directly in normal/fullscreen mode.
+     * Returns false ONLY if no dedicated native app is installed for the URL.
+     */
+    fun launchInstalledNativeAppFirst(context: Context, rawUrl: String): Boolean {
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
-        val nativePkg = findDedicatedNativeAppPackage(context, uri) ?: return false
+        val nativePkg = findDedicatedNativeAppPackage(context, uri)
 
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        if (nativePkg != null) {
+            // Try freeform floating window first
+            if (tryStartIntentInFreeform(context, buildPackageViewIntent(uri, nativePkg))) {
+                return true
+            }
+            // Device/OS blocked freeform -> immediately launch native app directly in fullscreen
+            val fullscreenIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                 setPackage(nativePkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openedFullscreen = runCatching {
+                context.startActivity(fullscreenIntent)
+                true
+            }.getOrDefault(false)
+            if (openedFullscreen) return true
+        }
+
+        // Secondary Android 11+ (API 30+) check with FLAG_ACTIVITY_REQUIRE_NON_BROWSER
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val nonBrowserFreeformIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                        Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+                        Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER
                 )
             }
+            if (supportsFreeformWindowing(context) &&
+                tryStartIntentInFreeform(context, nonBrowserFreeformIntent)
+            ) {
+                return true
+            }
 
+            val nonBrowserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER
+                )
+            }
+            try {
+                context.startActivity(nonBrowserIntent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                return false
+            } catch (_: Exception) {
+                return false
+            }
+        }
+
+        return false
+    }
+
+    private fun buildPackageViewIntent(uri: Uri, packageName: String): Intent {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        }
+        return intent
+    }
+
+    private fun tryStartIntentInFreeform(context: Context, intent: Intent): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        if (!supportsFreeformWindowing(context)) return false
+
+        return try {
             val options = ActivityOptions.makeBasic()
             runCatching {
                 val method = ActivityOptions::class.java.getMethod(
@@ -147,24 +217,8 @@ object OutcomeMediaLauncher {
         }
     }
 
-    fun openInNativeAppOrBrowser(context: Context, rawUrl: String): Boolean {
+    fun openInBrowser(context: Context, rawUrl: String): Boolean {
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
-
-        // 1) Try dedicated installed native app first (YouTube, Instagram, TikTok, X, Spotify, etc.)
-        val nativePkg = findDedicatedNativeAppPackage(context, uri)
-        if (nativePkg != null) {
-            val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage(nativePkg)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val openedApp = runCatching {
-                context.startActivity(appIntent)
-                true
-            }.getOrDefault(false)
-            if (openedApp) return true
-        }
-
-        // 2) Fallback: open directly in device's web browser
         val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -181,6 +235,13 @@ object OutcomeMediaLauncher {
                 true
             }.getOrDefault(false)
         }
+    }
+
+    fun openInNativeAppOrBrowser(context: Context, rawUrl: String): Boolean {
+        if (launchInstalledNativeAppFirst(context, rawUrl)) {
+            return true
+        }
+        return openInBrowser(context, rawUrl)
     }
 
     private fun supportsFreeformWindowing(context: Context): Boolean {

@@ -3,13 +3,22 @@ package com.jir.rutin
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 class HabitNotificationActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+
+        if (action == ACTION_HABIT_TOGGLE_SILENT) {
+            HabitNativePrefs.toggleSilentMode(context)
+            val refreshIntent = Intent(context, HabitAudioAlarmService::class.java).apply {
+                this.action = HabitAudioAlarmService.ACTION_REFRESH_SILENT_NOTIFICATION
+                intent.extras?.let { putExtras(it) }
+            }
+            ContextCompat.startForegroundService(context, refreshIntent)
+            return
+        }
 
         // Always stop the persistent looping notification sound and clear notification immediately
         HabitAudioAlarmService.stopAlarm(context)
@@ -53,6 +62,11 @@ class HabitNotificationActionReceiver : BroadcastReceiver() {
                 putExtra(HabitAudioAlarmService.EXTRA_ALERT_ID, alertId)
             }
             context.sendBroadcast(liveUpdate)
+        }
+
+        // If Silent Mode is ON, ONLY stop sound, record outcome, and dismiss notification
+        if (HabitNativePrefs.isSilentMode(context)) {
+            return
         }
 
         // Resolve outcome-specific media (Success vs Fail)
@@ -101,6 +115,7 @@ class HabitNotificationActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_HABIT_SUCCESS = "com.jir.rutin.ACTION_HABIT_SUCCESS"
         const val ACTION_HABIT_FAIL = "com.jir.rutin.ACTION_HABIT_FAIL"
+        const val ACTION_HABIT_TOGGLE_SILENT = "com.jir.rutin.ACTION_HABIT_TOGGLE_SILENT"
         const val ACTION_HABIT_DISMISS = "com.jir.rutin.ACTION_HABIT_DISMISS"
         const val ACTION_OUTCOME_RECORDED = "com.jir.rutin.ACTION_OUTCOME_RECORDED"
         const val EXTRA_OUTCOME_VALUE = "extra_outcome_value"

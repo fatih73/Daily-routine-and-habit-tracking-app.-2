@@ -129,6 +129,7 @@ jobs:
             <intent-filter>
                 <action android:name="com.jir.rutin.ACTION_HABIT_SUCCESS" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_FAIL" />
+                <action android:name="com.jir.rutin.ACTION_HABIT_TOGGLE_SILENT" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_DISMISS" />
             </intent-filter>
            </receiver>

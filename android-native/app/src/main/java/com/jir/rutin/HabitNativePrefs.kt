@@ -39,9 +39,23 @@ object HabitNativePrefs {
     private const val KEY_ALARMS = "scheduled_habit_alarms"
     private const val KEY_PENDING_OUTCOMES = "pending_habit_outcomes"
     private const val KEY_LABELS = "notification_labels"
+    private const val KEY_SILENT_MODE = "silent_mode_enabled"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isSilentMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SILENT_MODE, false)
+
+    fun setSilentMode(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SILENT_MODE, enabled).apply()
+    }
+
+    fun toggleSilentMode(context: Context): Boolean {
+        val next = !isSilentMode(context)
+        setSilentMode(context, next)
+        return next
+    }
 
     fun saveCustomAlarmSound(context: Context, uri: String?, name: String?) {
         prefs(context).edit().apply {

@@ -639,7 +639,7 @@ class FloatingOutcomeOverlayService : Service() {
                     return true
                 }
             }
-            loadUrl(targetUrl)
+            loadUrl(targetUrl, mapOf("Referer" to targetUrl))
         }
     }
 

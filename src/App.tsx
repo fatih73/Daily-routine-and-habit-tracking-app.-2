@@ -339,8 +339,9 @@ export function App() {
               mediaUrl: nativeEntry.url,
               mediaKind: nativeEntry.kind,
               mediaTitle: nativeEntry.title,
-            }).then((opened) => {
-              if (!opened) {
+              respectSilent: true,
+            }).then((res) => {
+              if (!res.opened && res.reason !== 'silent_mode_active') {
                 openWebFloatingOrFallback(playable);
               }
             });

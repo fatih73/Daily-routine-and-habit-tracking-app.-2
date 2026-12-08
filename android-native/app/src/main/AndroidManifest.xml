@@ -61,13 +61,14 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- Handles Success / Fail / Dismiss Notification Actions -->
+        <!-- Handles Success / Fail / Sessiz / Dismiss Notification Actions -->
         <receiver
             android:name=".HabitNotificationActionReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.jir.rutin.ACTION_HABIT_SUCCESS" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_FAIL" />
+                <action android:name="com.jir.rutin.ACTION_HABIT_TOGGLE_SILENT" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_DISMISS" />
             </intent-filter>
         </receiver>

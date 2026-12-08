@@ -302,7 +302,23 @@ class HabitNativePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun isSilentMode(call: PluginCall) {
+        call.resolve(JSObject().apply {
+            put("silent", HabitNativePrefs.isSilentMode(context))
+        })
+    }
+
+    @PluginMethod
     fun openFloatingOutcomeOverlay(call: PluginCall) {
+        val respectSilent = call.getBoolean("respectSilent", false) ?: false
+        if (respectSilent && HabitNativePrefs.isSilentMode(context)) {
+            call.resolve(JSObject().apply {
+                put("opened", false)
+                put("reason", "silent_mode_active")
+            })
+            return
+        }
+
         val mediaUrl = call.getString("mediaUrl") ?: ""
         if (mediaUrl.isBlank()) {
             call.resolve(JSObject().apply {
