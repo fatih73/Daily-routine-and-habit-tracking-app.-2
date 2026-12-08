@@ -98,47 +98,46 @@ jobs:
 
             if (!xml.includes("<queries>")) {
               const queriesBlock = `    <queries>
-         <intent>
+           <intent>
            <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
-         </intent>
-         <intent>
+           </intent>
+           <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="http" />
-         </intent>
-         </queries>`;
+             </intent>              
+             </queries>`;
                xml = xml.replace("<application", `${queriesBlock}\n\n    <application`);
             }
 
             if (!xml.includes("HabitAudioAlarmService")) {
               const nativeComponents = `
-         <service
+           <service
             android:name=".HabitAudioAlarmService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-         <service
+             <service
              android:name=".FloatingOutcomeOverlayService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-
-         <receiver
-            android:name=".HabitNotificationActionReceiver"
+            android:foregroundServiceType="mediaPlayback" />    ..
+             <receiver
+          android:name=".HabitNotificationActionReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.jir.rutin.ACTION_HABIT_SUCCESS" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_FAIL" />
                 <action android:name="com.jir.rutin.ACTION_HABIT_DISMISS" />
             </intent-filter>
-         </receiver>
+           </receiver>
 
-         <receiver
+            <receiver
              android:name=".HabitAlarmReceiver"
             android:exported="false" />
 
-         <receiver
+           <receiver
             android:name=".BootCompletedReceiver"
             android:exported="true">
             <intent-filter>
@@ -146,7 +145,7 @@ jobs:
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
-         </receiver>`;
+            </receiver>`;
               xml = xml.replace("</application>", `${nativeComponents}\n    </application>`);
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
@@ -159,8 +158,8 @@ jobs:
                 .replace(/<string name="title_activity_main">.*?<\/string>/, "<string name=\"title_activity_main\">Îro Dîsa</string>");
               fs.writeFileSync(stringsPath, stringsXml, "utf8");
             }
-          '
-
+            '
+          
       - name: APK derle
         run: |
           cd android
